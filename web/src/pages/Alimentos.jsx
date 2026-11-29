@@ -69,10 +69,14 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
         // Llamamos onSaved con el primer resultado o con el objeto original + cambios
         onSaved(data?.[0] ?? { ...alimento, ...payload })
       } else {
-        // INSERT — .single() es seguro aquí porque siempre inserta 1 fila
+        // INSERT — el id lo genera la BD (DEFAULT nextval('alimentos_id_seq')).
+        // Nunca enviamos id: null/undefined, porque anularía el DEFAULT.
+        const insertPayload = { ...payload }
+        delete insertPayload.id
+        // .single() es seguro aquí porque siempre inserta 1 fila
         const { data, error } = await supabase
           .from('alimentos')
-          .insert(payload)
+          .insert(insertPayload)
           .select()
           .single()
         if (error) throw error
@@ -82,7 +86,9 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
     } catch (err) {
       // Mensaje amigable si el error viene de formato numérico
       const msg = err.message ?? String(err)
-      if (msg.includes('coerce') || msg.includes('invalid input syntax')) {
+      if (err.code === '23502' && msg.includes('"id"')) {
+        setError('La tabla "alimentos" no tiene un ID automático configurado. Ejecuta el script database/006c_alimentos_id_default.sql en Supabase.')
+      } else if (msg.includes('coerce') || msg.includes('invalid input syntax')) {
         setError('Error de formato numérico. Usa punto (.) en lugar de coma (,) para los decimales. Ej: 4.2 en vez de 4,2')
       } else {
         setError(msg)
