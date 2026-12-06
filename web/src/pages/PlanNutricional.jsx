@@ -649,7 +649,7 @@ function AlimentoBuscador({ mealKey, onAdd, onAddMultiple, colorKey, tenantId })
       if (mode === 'alimentos') {
         const { data } = await supabase
           .from('alimentos')
-          .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos')
+          .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos, fibra')
           .ilike('nombre', `%${val.trim()}%`)
           .limit(8)
         setResults(data || [])
@@ -657,7 +657,7 @@ function AlimentoBuscador({ mealKey, onAdd, onAddMultiple, colorKey, tenantId })
       } else {
         let queryBuilder = supabase
           .from('recetas')
-          .select('id, nombre, ingredientes, calorias, proteinas, grasas, carbohidratos, tipo_comida')
+          .select('id, nombre, ingredientes, calorias, proteinas, grasas, carbohidratos, fibra, tipo_comida')
           .eq('tenant_id', tenantId)
         
         if (val.trim()) {
@@ -713,8 +713,9 @@ function AlimentoBuscador({ mealKey, onAdd, onAddMultiple, colorKey, tenantId })
         porcion_base:  item.porcion_base || 100,
         _calorias:     item.calorias      || 0,
         _proteinas:    item.proteinas     || 0,
-        _grasas:       item.grasas        || 0,
+        _grasas:        item.grasas        || 0,
         _carbohidratos: item.carbohidratos || 0,
+        _fibra:         item.fibra         || 0,
       }))
     } else {
       // Receta → objeto jerárquico con sus ingredientes normalizados
@@ -997,9 +998,10 @@ function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, 
         calorias: acc.calorias + m.calorias,
         proteinas: acc.proteinas + m.proteinas,
         grasas: acc.grasas + m.grasas,
-        carbohidratos: acc.carbohidratos + m.carbohidratos
+        carbohidratos: acc.carbohidratos + m.carbohidratos,
+        fibra: acc.fibra + (m.fibra || 0)
       }
-    }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0 })
+    }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0 })
   }, [items])
 
   // Separar alimentos sueltos para la tabla unificada
@@ -1075,6 +1077,7 @@ function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, 
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Beef className="w-3 h-3 text-red-400" />Prot</span></th>
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Droplets className="w-3 h-3 text-amber-400" />Grasas</span></th>
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Wheat className="w-3 h-3 text-lime-500" />Carbos</span></th>
+                    <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Wheat className="w-3 h-3 text-emerald-500" />Fibra</span></th>
                     <th className="px-3 py-2 w-8" />
                   </tr>
                 </thead>
@@ -1145,6 +1148,7 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
         proteinas: totals.proteinas,
         grasas: totals.grasas,
         carbohidratos: totals.carbohidratos,
+        fibra: totals.fibra || 0,
         tenant_id: tenantId
       }
 
@@ -1224,7 +1228,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
   const [sustitutosModalOpen, setSustitutosModalOpen] = useState(false)
   const [toastMsg, setToastMsg]   = useState(null)
   const [toastType, setToastType] = useState('success') // 'success' | 'error'
-  const [macroTargets, setMacroTargets]   = useState({ calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, agua_ml: 0 })
+  const [macroTargets, setMacroTargets]   = useState({ calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0, agua_ml: 0 })
   // Ref para acceder a los parámetros internos del CalculatorPanel (fórmula usada)
   const calculatorParamsRef = useRef({ formula: 'mifflin', agua_ml: 0 })
 
@@ -1414,6 +1418,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
           proteinas:     macroTargets.proteinas,
           grasas:        macroTargets.grasas,
           carbohidratos: macroTargets.carbohidratos,
+          fibra:         macroTargets.fibra || 0,
         },
       }
 
@@ -1438,6 +1443,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
                     proteinas:    ing._proteinas,
                     grasas:       ing._grasas,
                     carbohidratos: ing._carbohidratos,
+                    fibra:        ing._fibra || 0,
                     macros:       calcMacros(ing),
                   }))
                 }
@@ -1452,6 +1458,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
                 proteinas:    entry._proteinas,
                 grasas:       entry._grasas,
                 carbohidratos: entry._carbohidratos,
+                fibra:        entry._fibra || 0,
                 macros:       calcMacros(entry),
               }
             })
@@ -1667,6 +1674,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
         onClose={() => setSustitutosModalOpen(false)}
         macroTargets={macroTargets}
         activeBlocks={activeBlocks}
+        distribution={distribution}
       />
     </div>
   )

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Apple, Search, Plus, Edit2, X, Check, ChevronLeft, ChevronRight, Flame, Beef, Droplets, Wheat } from 'lucide-react'
+import { Apple, Search, Plus, Edit2, X, Check, ChevronLeft, ChevronRight, Flame, Beef, Droplets, Wheat, Sprout } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 
 // ── Modal de Crear / Editar ───────────────────────────────────────────────────
@@ -52,7 +52,7 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
         proteinas:        parseNum(form.proteinas),
         grasas:           parseNum(form.grasas),
         carbohidratos:    parseNum(form.carbohidratos),
-        fibra:            parseNum(form.fibra),
+        fibra:            parseNum(form.fibra) ?? 0,
         es_personalizado: true,
         tenant_id:        tenantId,
       }
@@ -148,7 +148,7 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
                 <Beef className="w-3 h-3 text-red-500" /> Proteína (g)
@@ -168,6 +168,14 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
                 <Wheat className="w-3 h-3 text-lime-600" /> Carbos (g)
               </label>
               <input name="carbohidratos" type="number" step="0.1" value={form.carbohidratos} onChange={handleChange}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                <Sprout className="w-3 h-3 text-emerald-600" /> Fibra (g)
+              </label>
+              <input name="fibra" type="number" step="0.1" min="0" value={form.fibra} onChange={handleChange}
+                placeholder="0"
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none" />
             </div>
           </div>
@@ -250,11 +258,12 @@ export default function Alimentos({ session, tenantId }) {
   // Resumen de macros en chips de colores
   const MacroChip = ({ value, unit = 'g', color = 'slate' }) => {
     const colors = {
-      orange: 'bg-orange-50 text-orange-700',
-      red:    'bg-red-50 text-red-700',
-      amber:  'bg-amber-50 text-amber-700',
-      lime:   'bg-lime-50 text-lime-700',
-      slate:  'bg-slate-100 text-slate-500',
+      orange:  'bg-orange-50 text-orange-700',
+      red:     'bg-red-50 text-red-700',
+      amber:   'bg-amber-50 text-amber-700',
+      lime:    'bg-lime-50 text-lime-700',
+      emerald: 'bg-emerald-50 text-emerald-700',
+      slate:   'bg-slate-100 text-slate-500',
     }
     return (
       <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${colors[color] ?? colors.slate}`}>
@@ -327,6 +336,9 @@ export default function Alimentos({ session, tenantId }) {
                 <th className="px-4 py-3 text-center">
                   <span className="flex items-center justify-center gap-1"><Wheat className="w-3 h-3 text-lime-500" />Carbos</span>
                 </th>
+                <th className="px-4 py-3 text-center">
+                  <span className="flex items-center justify-center gap-1"><Sprout className="w-3 h-3 text-emerald-500" />Fibra</span>
+                </th>
                 <th className="px-5 py-3 text-center">Acciones</th>
               </tr>
             </thead>
@@ -341,12 +353,13 @@ export default function Alimentos({ session, tenantId }) {
                     <td className="px-4 py-3"><div className="h-5 bg-slate-100 rounded w-12 mx-auto" /></td>
                     <td className="px-4 py-3"><div className="h-5 bg-slate-100 rounded w-12 mx-auto" /></td>
                     <td className="px-4 py-3"><div className="h-5 bg-slate-100 rounded w-12 mx-auto" /></td>
+                    <td className="px-4 py-3"><div className="h-5 bg-slate-100 rounded w-12 mx-auto" /></td>
                     <td className="px-5 py-3"><div className="h-7 bg-slate-100 rounded w-16 mx-auto" /></td>
                   </tr>
                 ))
               ) : alimentos.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-16 text-center text-slate-400">
+                  <td colSpan={9} className="px-6 py-16 text-center text-slate-400">
                     <Apple className="w-10 h-10 mx-auto mb-3 opacity-30" />
                     <p className="font-semibold text-slate-500">No se encontraron alimentos</p>
                     <p className="text-sm mt-1">
@@ -378,6 +391,9 @@ export default function Alimentos({ session, tenantId }) {
                     </td>
                     <td className="px-4 py-3 text-center">
                       <MacroChip value={item.carbohidratos} color="lime" />
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <MacroChip value={item.fibra ?? 0} color="emerald" />
                     </td>
                     <td className="px-5 py-3 text-center">
                       <button

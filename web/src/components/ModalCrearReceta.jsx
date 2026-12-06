@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
-import { X, Search, Loader2, Trash2, Bookmark, Flame, Beef, Droplets, Wheat } from 'lucide-react'
+import { X, Search, Loader2, Trash2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 
 // ── Macros que se calculan por ingrediente y se suman en la receta ──────────────
-// Para integrar un nuevo macro (ej. 'fibra' en la Fase 2) basta con añadirlo aquí:
-// calcMacros y calcRecipeTotals lo recorren automáticamente.
-const MACRO_KEYS = ['calorias', 'proteinas', 'grasas', 'carbohidratos']
+const MACRO_KEYS = ['calorias', 'proteinas', 'grasas', 'carbohidratos', 'fibra']
 
 // Lee el valor por porción_base de un ingrediente, tolerando ambos formatos guardados:
 // 'calorias' (recetas creadas desde Mis Recetas) o '_calorias' (guardadas desde el Plan).
@@ -114,7 +112,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
       setIsSearching(true)
       const { data } = await supabase
         .from('alimentos')
-        .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos')
+        .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos, fibra')
         .ilike('nombre', `%${val.trim()}%`)
         .limit(8)
       
@@ -136,6 +134,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
       proteinas: item.proteinas || 0,
       grasas: item.grasas || 0,
       carbohidratos: item.carbohidratos || 0,
+      fibra: item.fibra || 0,
     }
     setIngredientes(prev => [...prev, newIng])
     setQuery('')
@@ -179,6 +178,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
         proteinas: totals.proteinas,
         grasas: totals.grasas,
         carbohidratos: totals.carbohidratos,
+        fibra: totals.fibra || 0,
       }
 
       if (isEdit) {
@@ -324,6 +324,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                       <th className="px-3 py-2 text-center text-red-500">Prot</th>
                       <th className="px-3 py-2 text-center text-amber-500">Grasas</th>
                       <th className="px-3 py-2 text-center text-lime-600">Carbos</th>
+                      <th className="px-3 py-2 text-center text-emerald-600">Fibra</th>
                       <th className="px-3 py-2 text-center"></th>
                     </tr>
                   </thead>
@@ -349,6 +350,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                           <td className="px-3 py-2 text-center"><span className="text-xs font-bold text-red-600">{m.proteinas}</span></td>
                           <td className="px-3 py-2 text-center"><span className="text-xs font-bold text-amber-600">{m.grasas}</span></td>
                           <td className="px-3 py-2 text-center"><span className="text-xs font-bold text-lime-600">{m.carbohidratos}</span></td>
+                          <td className="px-3 py-2 text-center"><span className="text-xs font-bold text-emerald-600">{m.fibra}</span></td>
                           <td className="px-3 py-2 text-center">
                             <button
                               onClick={() => handleRemoveIngredient(ing._rowId)}
@@ -385,6 +387,10 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
             <div className="flex items-center gap-1.5">
               <div className="bg-lime-100 p-1.5 rounded-md text-lime-600"><Wheat className="w-3.5 h-3.5" /></div>
               <div><p className="text-slate-400 text-[10px] uppercase">Carbos</p><p className="text-lime-700 text-sm">{Math.round(totals.carbohidratos)}g</p></div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="bg-emerald-100 p-1.5 rounded-md text-emerald-600"><Sprout className="w-3.5 h-3.5" /></div>
+              <div><p className="text-slate-400 text-[10px] uppercase">Fibra</p><p className="text-emerald-700 text-sm">{Math.round(totals.fibra || 0)}g</p></div>
             </div>
           </div>
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import {
-  Loader2, ClipboardList, Flame, Beef, Droplets, Wheat, X, Calendar,
+  Loader2, ClipboardList, Flame, Beef, Droplets, Wheat, Sprout, X, Calendar,
   CopyPlus, Trash2, Bookmark, Package, ShoppingCart, FileText
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
@@ -43,6 +43,7 @@ function calcIngMacros(ing) {
     proteinas:     Math.round(((ing._proteinas ?? ing.proteinas) || 0) * ratio * 10) / 10,
     grasas:        Math.round(((ing._grasas ?? ing.grasas) || 0) * ratio * 10) / 10,
     carbohidratos: Math.round(((ing._carbohidratos ?? ing.carbohidratos) || 0) * ratio * 10) / 10,
+    fibra:         Math.round(((ing._fibra ?? ing.fibra) || 0) * ratio * 10) / 10,
   }
 }
 
@@ -52,7 +53,8 @@ function sumMacros(list) {
     proteinas:     acc.proteinas     + (m.proteinas     || 0),
     grasas:        acc.grasas        + (m.grasas        || 0),
     carbohidratos: acc.carbohidratos + (m.carbohidratos || 0),
-  }), { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0 })
+    fibra:         acc.fibra         + (m.fibra         || 0),
+  }), { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0 })
 }
 
 // Devuelve los macros de una entrada (receta o alimento suelto) guardada en Supabase
@@ -81,6 +83,9 @@ function MacroChips({ m, size = 'sm' }) {
       </span>
       <span className={`${base} font-bold bg-lime-50 text-lime-700 rounded`}>
         {Math.round(m.carbohidratos)}C
+      </span>
+      <span className={`${base} font-bold bg-emerald-50 text-emerald-700 rounded`}>
+        {Math.round(m.fibra || 0)}F
       </span>
     </div>
   )
@@ -162,8 +167,11 @@ function BloqueDetalle({ bloque, entries, meta }) {
                             <td className="px-2 py-1.5 text-amber-600 font-bold text-right whitespace-nowrap">
                               {Math.round(ingM.grasas)}g G
                             </td>
-                            <td className="pr-4 py-1.5 text-lime-700 font-bold text-right whitespace-nowrap">
+                            <td className="px-2 py-1.5 text-lime-700 font-bold text-right whitespace-nowrap">
                               {Math.round(ingM.carbohidratos)}g C
+                            </td>
+                            <td className="pr-4 py-1.5 text-emerald-700 font-bold text-right whitespace-nowrap">
+                              {Math.round(ingM.fibra || 0)}g F
                             </td>
                           </tr>
                         )
@@ -261,12 +269,13 @@ function DetalleModal({ plan, onClose }) {
             {/* Objetivo */}
             <div className="space-y-2 relative">
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Objetivo Calculado</p>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 {[
                   { label: 'Calorías', value: req.calorias,              unit: 'kcal' },
                   { label: 'Prot',     value: req.macros_g?.proteinas,   unit: 'g'    },
                   { label: 'Grasas',   value: req.macros_g?.grasas,      unit: 'g'    },
                   { label: 'Carbos',   value: req.macros_g?.carbohidratos, unit: 'g'  },
+                  { label: 'Fibra',    value: req.macros_g?.fibra ?? (req.calorias ? Math.round((req.calorias / 1000) * 14) : 0), unit: 'g' },
                   { label: 'Agua',     value: req.agua_ml ? (req.agua_ml / 1000).toFixed(1) : 0, unit: 'L' },
                 ].map(({ label, value, unit }) => (
                   <div key={label} className="flex flex-col items-center p-2 rounded-xl bg-slate-100/50 border border-dashed border-slate-300">
@@ -282,12 +291,13 @@ function DetalleModal({ plan, onClose }) {
             {/* Real del menú */}
             <div className="space-y-2 sm:pl-4">
               <p className="text-[10px] font-bold text-slate-900 uppercase tracking-wider">Total Real del Menú</p>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
                   { label: 'Calorías', value: totalMenu.calorias,      unit: 'kcal', icon: Flame,    color: 'bg-orange-50 text-orange-700 border-orange-100' },
                   { label: 'Prot',     value: totalMenu.proteinas,     unit: 'g',    icon: Beef,     color: 'bg-red-50 text-red-700 border-red-100'       },
                   { label: 'Grasas',   value: totalMenu.grasas,        unit: 'g',    icon: Droplets, color: 'bg-amber-50 text-amber-700 border-amber-100'   },
                   { label: 'Carbos',   value: totalMenu.carbohidratos, unit: 'g',    icon: Wheat,    color: 'bg-lime-50 text-lime-700 border-lime-100'     },
+                  { label: 'Fibra',    value: totalMenu.fibra || 0,    unit: 'g',    icon: Sprout,   color: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
                 ].map(({ label, value, unit, icon: Icon, color }) => (
                   <div key={label} className={`flex flex-col items-center p-2 rounded-xl border shadow-sm ${color}`}>
                     <Icon className="w-3.5 h-3.5 mb-0.5 opacity-80" />

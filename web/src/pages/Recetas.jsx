@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { Search, Plus, Loader2, Bookmark, Flame, Beef, Droplets, Wheat, Trash2, Edit3, X } from 'lucide-react'
+import { Search, Plus, Loader2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout, Trash2, Edit3, X } from 'lucide-react'
 import ModalCrearReceta from '../components/ModalCrearReceta'
 
 export default function Recetas({ tenantId }) {
@@ -166,22 +166,26 @@ export default function Recetas({ tenantId }) {
                     <span className="font-semibold">{ings.length} ingr:</span> {ings.map(i => i.nombre).join(', ')}
                   </p>
 
-                  <div className="grid grid-cols-4 gap-2 pt-4 border-t border-slate-100">
-                    <div className="flex flex-col items-center p-1.5 bg-orange-50 rounded-lg text-orange-700">
+                  <div className="grid grid-cols-5 gap-1.5 pt-4 border-t border-slate-100">
+                    <div className="flex flex-col items-center p-1.5 bg-orange-50 rounded-lg text-orange-700" title="Calorías">
                       <Flame className="w-3.5 h-3.5 mb-0.5 opacity-70" />
-                      <span className="text-xs font-black">{Math.round(receta.calorias)}</span>
+                      <span className="text-xs font-black">{Math.round(receta.calorias || 0)}</span>
                     </div>
-                    <div className="flex flex-col items-center p-1.5 bg-red-50 rounded-lg text-red-700">
+                    <div className="flex flex-col items-center p-1.5 bg-red-50 rounded-lg text-red-700" title="Proteínas">
                       <Beef className="w-3.5 h-3.5 mb-0.5 opacity-70" />
-                      <span className="text-xs font-black">{Math.round(receta.proteinas)}g</span>
+                      <span className="text-xs font-black">{Math.round(receta.proteinas || 0)}g</span>
                     </div>
-                    <div className="flex flex-col items-center p-1.5 bg-amber-50 rounded-lg text-amber-700">
+                    <div className="flex flex-col items-center p-1.5 bg-amber-50 rounded-lg text-amber-700" title="Grasas">
                       <Droplets className="w-3.5 h-3.5 mb-0.5 opacity-70" />
-                      <span className="text-xs font-black">{Math.round(receta.grasas)}g</span>
+                      <span className="text-xs font-black">{Math.round(receta.grasas || 0)}g</span>
                     </div>
-                    <div className="flex flex-col items-center p-1.5 bg-lime-50 rounded-lg text-lime-700">
+                    <div className="flex flex-col items-center p-1.5 bg-lime-50 rounded-lg text-lime-700" title="Carbohidratos">
                       <Wheat className="w-3.5 h-3.5 mb-0.5 opacity-70" />
-                      <span className="text-xs font-black">{Math.round(receta.carbohidratos)}g</span>
+                      <span className="text-xs font-black">{Math.round(receta.carbohidratos || 0)}g</span>
+                    </div>
+                    <div className="flex flex-col items-center p-1.5 bg-emerald-50 rounded-lg text-emerald-700" title="Fibra">
+                      <Sprout className="w-3.5 h-3.5 mb-0.5 opacity-70" />
+                      <span className="text-xs font-black">{Math.round(receta.fibra || 0)}g</span>
                     </div>
                   </div>
                 </div>
