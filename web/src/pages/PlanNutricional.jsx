@@ -1,11 +1,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   Utensils, Search, X, Plus, Trash2, Flame, Beef, Droplets, Wheat,
-  Coffee, Sun, UtensilsCrossed, Apple, Moon, ChevronDown, ChevronUp, Save, Bookmark, Calculator, Activity, Check, Settings2, ShoppingCart, MoreVertical, Copy, Edit2, RefreshCw, ArrowLeftRight
+  Coffee, Sun, UtensilsCrossed, Apple, Moon, ChevronDown, ChevronUp, Save, Bookmark, Calculator, Activity, Check, Settings2, ShoppingCart, MoreVertical, Copy, Edit2, ArrowLeftRight
 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import ModalListaCompras from '../components/ModalListaCompras'
-import ModalSustitutos from '../components/ModalSustitutos'
 import ModalPersonalizarIntercambios from '../components/ModalPersonalizarIntercambios'
 import { esMasculino } from '../lib/genero'
 
@@ -1262,7 +1261,6 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
   const [saved, setSaved]     = useState(false)
   const [recetaModal, setRecetaModal] = useState({ open: false, mealKey: null, items: [], totals: {} })
   const [comprasModalOpen, setComprasModalOpen] = useState(false)
-  const [sustitutosModalOpen, setSustitutosModalOpen] = useState(false)
   const [intercambiosModalOpen, setIntercambiosModalOpen] = useState(false)
   const [openDropdownId, setOpenDropdownId] = useState(null)
   const [toastMsg, setToastMsg]   = useState(null)
@@ -1610,20 +1608,11 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
             type="button"
             onClick={() => setIntercambiosModalOpen(true)}
             disabled={!pacienteId}
-            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             title="Personalizar Lista de Intercambios de Alimentos para este paciente"
           >
             <ArrowLeftRight className="w-4 h-4 text-teal-600" />
-            <span className="hidden sm:inline">Intercambios</span>
-          </button>
-          <button
-            onClick={() => setSustitutosModalOpen(true)}
-            disabled={macroTargets.proteinas === 0 && macroTargets.carbohidratos === 0}
-            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Motor de Sustitutos por Macro"
-          >
-            <RefreshCw className="w-4 h-4 text-violet-600" />
-            <span className="hidden sm:inline">Sustitutos</span>
+            <span className="hidden sm:inline">Lista de Intercambios</span>
           </button>
           <button
             onClick={() => setComprasModalOpen(true)}
@@ -1774,14 +1763,6 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
         onClose={() => setComprasModalOpen(false)}
         menus={menus}
         activeBlocks={activeBlocks}
-      />
-
-      <ModalSustitutos
-        isOpen={sustitutosModalOpen}
-        onClose={() => setSustitutosModalOpen(false)}
-        macroTargets={macroTargets}
-        activeBlocks={activeBlocks}
-        distribution={distribution}
       />
 
       <ModalPersonalizarIntercambios
