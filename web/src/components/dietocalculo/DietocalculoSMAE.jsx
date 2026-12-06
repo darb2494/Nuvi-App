@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useReactToPrint } from 'react-to-print'
 import {
   Calculator, Layers, Utensils, FileCheck2, Save, RotateCcw, Download, Flame,
   Check, Plus, Trash2, AlertTriangle, Loader2, History, CopyPlus, AlertCircle
@@ -21,6 +22,7 @@ import TabCalculos from './TabCalculos'
 import TabDietocalculo from './TabDietocalculo'
 import TabDistribucion from './TabDistribucion'
 import TabVistaPrevia from './TabVistaPrevia'
+import DietocalculoPrint from './DietocalculoPrint'
 
 const ACTIVE_STORAGE_KEY = 'nuvi_dietocalculo_beta_active'
 const DRAFTS_STORAGE_KEY = 'nuvi_dietocalculo_beta_drafts'
@@ -241,6 +243,23 @@ export default function DietocalculoSMAE({
   )
 
   const adecGlobal = calcularAdecuacion(totalesEq.kcal, metas.kcal)
+
+  // Impresión / PDF 100% aislada con react-to-print
+  const printRef = useRef(null)
+  const printFechaISO = (fechaControlActivo ? new Date(fechaControlActivo) : new Date())
+    .toISOString()
+    .slice(0, 10)
+  const printNombreClean = (patientNorm.nombre || controlNombre || 'Sandbox')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+
+  const handlePrint = useReactToPrint({
+    contentRef: printRef,
+    documentTitle: `Dietocalculo_SMAE_${printNombreClean || 'Plan'}_${printFechaISO}`,
+    pageStyle: '@page { size: letter; margin: 12mm; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
+  })
 
   // Detección inteligente de cambio de peso entre el snapshot guardado y el expediente actual
   const pesoActualReal = patientNorm.pesoReal
@@ -564,16 +583,8 @@ export default function DietocalculoSMAE({
 
   return (
     <div className="max-w-7xl mx-auto space-y-5 pb-12 animate-in fade-in duration-300">
-      {/* Aislamiento de impresión: oculta sidebar/header del layout al imprimir esta vista */}
-      <style>{`
-        @media print {
-          aside, header { display: none !important; }
-          main { padding: 0 !important; overflow: visible !important; }
-        }
-      `}</style>
-
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium print:hidden">
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -692,7 +703,7 @@ export default function DietocalculoSMAE({
 
             <button
               type="button"
-              onClick={() => setActiveTab('vistaprevia')}
+              onClick={() => handlePrint()}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -875,8 +886,26 @@ export default function DietocalculoSMAE({
           onSelectRegistro={handleSelectRegistro}
           onNuevoControl={handleNuevoControl}
           onDeleteRegistro={handleDeleteRegistro}
+          onExportPDF={handlePrint}
         />
       )}
+
+      {/* Plantilla de impresión 100% aislada (no usa print:block para no filtrarse a otros módulos) */}
+      <div className="hidden" aria-hidden="true">
+        <DietocalculoPrint
+          ref={printRef}
+          metas={metas}
+          totalesEq={totalesEq}
+          calcState={state.calcState}
+          equivalentes={state.equivalentes}
+          activeMeals={state.activeMeals}
+          distribucionComidas={state.distribucionComidas}
+          isExpedienteMode={isExpedienteMode}
+          pacienteNombre={patientNorm.nombre}
+          controlNombre={controlNombre}
+          fechaControlActivo={fechaControlActivo}
+        />
+      </div>
     </div>
   )
 }

@@ -27,6 +27,7 @@ export default function TabVistaPrevia({
   onSelectRegistro,
   onNuevoControl,
   onDeleteRegistro,
+  onExportPDF,
 }) {
   const [copiado, setCopiado]         = useState(false)
   const [draftName, setDraftName]     = useState('')
@@ -88,10 +89,6 @@ export default function TabVistaPrevia({
     setTimeout(() => setCopiado(false), 2500)
   }
 
-  const handleImprimir = () => {
-    window.print()
-  }
-
   const handleSave = (e) => {
     e.preventDefault()
     onSaveDraft(draftName)
@@ -106,8 +103,8 @@ export default function TabVistaPrevia({
       {/* ── Columna Izquierda (8/12): Vista Previa Imprimible ──────────────── */}
       <div className="xl:col-span-8 space-y-5">
 
-        {/* Barra de acciones de exportación (oculta al imprimir) */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+        {/* Barra de acciones de exportación */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">Vista Previa de Consulta</h2>
             <p className="text-xs text-slate-500">Resumen listo para WhatsApp o impresión en PDF</p>
@@ -123,7 +120,7 @@ export default function TabVistaPrevia({
             </button>
             <button
               type="button"
-              onClick={handleImprimir}
+              onClick={() => onExportPDF?.()}
               className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4" />
