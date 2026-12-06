@@ -94,31 +94,44 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
   const [uiParams, setUiParams] = useState({
     formula: 'mifflin', // 'mifflin' | 'harris' | 'calorimetria'
     caloriasMedidas: 2000,
-    agua_ml: 0,
+    agua_ml: null,
   })
   
   const [macrosConfig, setMacrosConfig] = useState({ protGkg: 2.0, fatPct: 25, carbPct: 50 })
 
   useEffect(() => {
     if (loadedParams) {
-      if (loadedParams.formula) {
-        setUiParams(p => ({ 
-          ...p, 
-          formula: loadedParams.formula, 
-          caloriasMedidas: loadedParams.caloriasMedidas || p.caloriasMedidas,
-          agua_ml: loadedParams.agua_ml || p.agua_ml
-        }))
-      }
+      setUiParams(p => ({
+        ...p,
+        formula: loadedParams.formula || p.formula,
+        caloriasMedidas: loadedParams.caloriasMedidas ?? p.caloriasMedidas,
+        agua_ml: loadedParams.agua_ml !== undefined ? loadedParams.agua_ml : p.agua_ml,
+      }))
       if (loadedParams.macrosConfig) {
-        setMacrosConfig(loadedParams.macrosConfig)
+        setMacrosConfig({
+          protGkg: loadedParams.macrosConfig.protGkg ?? 2.0,
+          fatPct:  loadedParams.macrosConfig.fatPct ?? 25,
+          carbPct: loadedParams.macrosConfig.carbPct ?? 50,
+        })
       } else if (loadedParams.macrosPct) {
         // Fallback para planes antiguos
-        setMacrosConfig(p => ({ ...p, fatPct: loadedParams.macrosPct.fat, carbPct: loadedParams.macrosPct.carb }))
+        setMacrosConfig(p => ({
+          ...p,
+          fatPct: loadedParams.macrosPct.fat ?? p.fatPct,
+          carbPct: loadedParams.macrosPct.carb ?? p.carbPct,
+        }))
       }
     }
   }, [loadedParams])
 
-  const handleUiChange = (e) => setUiParams(p => ({ ...p, [e.target.name]: e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value }))
+  const handleUiChange = (e) => {
+    const { name, value, type } = e.target
+    if (name === 'agua_ml') {
+      setUiParams(p => ({ ...p, agua_ml: value === '' ? '' : Math.max(0, parseFloat(value) || 0) }))
+      return
+    }
+    setUiParams(p => ({ ...p, [name]: type === 'number' ? (parseFloat(value) || 0) : value }))
+  }
   const handleMacroChange = (e) => setMacrosConfig(p => ({ ...p, [e.target.name]: parseFloat(e.target.value) || 0 }))
 
   // 1. Cálculo Síncrono de Calorías Totales (TEE)
@@ -147,10 +160,10 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
     caloriasTotalesTEE = Math.round(tmb * actividad * objetivo) || 0
   }
 
-  // Proteína
-  const proteinPercent = caloriasTotalesTEE > 0 ? Math.ceil(((pesoPaciente * macrosConfig.protGkg) * 4) * 100 / caloriasTotalesTEE) : 0
-  const proteinKcal = caloriasTotalesTEE > 0 ? (proteinPercent * caloriasTotalesTEE) / 100 : 0
-  const proteinGrams = proteinKcal / 4
+  // Proteína calculada directamente desde pesoPaciente * protGkg (sin distorsión por Math.ceil)
+  const proteinGrams = Math.max(0, pesoPaciente * (parseFloat(macrosConfig.protGkg) || 0))
+  const proteinKcal = proteinGrams * 4
+  const proteinPercent = caloriasTotalesTEE > 0 ? Math.round(((proteinKcal * 100) / caloriasTotalesTEE) * 10) / 10 : 0
 
   // Grasa
   const fatPercent = macrosConfig.fatPct
@@ -174,8 +187,11 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
   const fibraRequerida = Math.round((caloriasTotalesTEE / 1000) * 14) || 0
 
   // 3. Sincronización con el Padre
+  const defaultAgua = Math.round(pesoPaciente * 35)
   useEffect(() => {
-    const aguaObj = uiParams.agua_ml || Math.round(pesoPaciente * 35)
+    const aguaObj = (uiParams.agua_ml !== null && uiParams.agua_ml !== '')
+      ? (parseFloat(uiParams.agua_ml) || 0)
+      : defaultAgua
     setTargets({ 
       calorias: caloriasTotalesTEE, 
       proteinas: Math.round(proteinGrams) || 0, 
@@ -185,7 +201,7 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
       agua_ml: aguaObj 
     })
     onParamsChange?.({ formula: uiParams.formula, macrosConfig, agua_ml: aguaObj })
-  }, [caloriasTotalesTEE, proteinGrams, fatGrams, choGrams, fibraRequerida, uiParams.agua_ml, pesoPaciente, uiParams.formula, macrosConfig, setTargets, onParamsChange])
+  }, [caloriasTotalesTEE, proteinGrams, fatGrams, choGrams, fibraRequerida, uiParams.agua_ml, defaultAgua, uiParams.formula, macrosConfig, setTargets, onParamsChange])
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-4">
@@ -235,7 +251,8 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
               <input 
                 type="number" 
                 name="agua_ml" 
-                value={uiParams.agua_ml || Math.round((pacienteData?.peso || 70) * 35)} 
+                min="0"
+                value={uiParams.agua_ml === '' ? '' : (uiParams.agua_ml ?? defaultAgua)} 
                 onChange={handleUiChange} 
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none" 
               />
@@ -655,6 +672,11 @@ function AlimentoBuscador({ mealKey, onAdd, onAddMultiple, colorKey, tenantId })
         setResults(data || [])
         setOpen(true)
       } else {
+        if (!tenantId) {
+          setResults([])
+          setSearching(false)
+          return
+        }
         let queryBuilder = supabase
           .from('recetas')
           .select('id, nombre, ingredientes, calorias, proteinas, grasas, carbohidratos, fibra, tipo_comida')
@@ -1005,8 +1027,22 @@ function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, 
   }, [items])
 
   // Separar alimentos sueltos para la tabla unificada
-  const alimentosSueltos = items.filter(e => e.tipo !== 'receta')
+  const alimentosSueltos = useMemo(() => items.filter(e => e.tipo !== 'receta'), [items])
   const recetas = items.filter(e => e.tipo === 'receta')
+
+  // Totales exclusivos de alimentos sueltos (excluye recetas anidadas al guardar bloque como receta)
+  const sueltosTotals = useMemo(() => {
+    return alimentosSueltos.reduce((acc, entry) => {
+      const m = calcMacros(entry)
+      return {
+        calorias: acc.calorias + m.calorias,
+        proteinas: acc.proteinas + m.proteinas,
+        grasas: acc.grasas + m.grasas,
+        carbohidratos: acc.carbohidratos + m.carbohidratos,
+        fibra: acc.fibra + (m.fibra || 0)
+      }
+    }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0 })
+  }, [alimentosSueltos])
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm mb-5">
@@ -1090,9 +1126,9 @@ function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, 
             </div>
           )}
 
-          {items.length > 0 && (
+          {alimentosSueltos.length > 0 && (
             <div className="flex justify-end mt-2">
-              <button onClick={() => onSaveReceta(key, alimentosSueltos, mealTotals)}
+              <button onClick={() => onSaveReceta(key, alimentosSueltos, sueltosTotals)}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors cursor-pointer">
                 <Bookmark className="w-3.5 h-3.5" />
                 Guardar alimentos como Receta
@@ -1229,23 +1265,45 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
   const [toastMsg, setToastMsg]   = useState(null)
   const [toastType, setToastType] = useState('success') // 'success' | 'error'
   const [macroTargets, setMacroTargets]   = useState({ calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0, agua_ml: 0 })
-  // Ref para acceder a los parámetros internos del CalculatorPanel (fórmula usada)
-  const calculatorParamsRef = useRef({ formula: 'mifflin', agua_ml: 0 })
+  // Ref para acceder a los parámetros internos del CalculatorPanel (fórmula y macrosConfig)
+  const calculatorParamsRef = useRef({
+    formula: 'mifflin',
+    macrosConfig: { protGkg: 2.0, fatPct: 25, carbPct: 50 },
+    agua_ml: 0,
+  })
 
   // Referencia para capturar los parámetros de la calculadora al momento de guardar
-  const handleCalculatorParams = useCallback(({ formula, macrosPct, agua_ml }) => {
-    calculatorParamsRef.current = { formula, macrosPct, agua_ml }
+  const handleCalculatorParams = useCallback(({ formula, macrosConfig, agua_ml }) => {
+    calculatorParamsRef.current = { formula, macrosConfig, agua_ml }
   }, [])
 
   // Cargar un plan anterior
   useEffect(() => {
     if (planCargado) {
-      setActiveBlocks(planCargado.bloques_activos || [])
+      let derivedBlocks = Array.isArray(planCargado.bloques_activos) && planCargado.bloques_activos.length > 0
+        ? planCargado.bloques_activos
+        : null
+
+      if (!derivedBlocks && planCargado.menu) {
+        if (Array.isArray(planCargado.menu)) {
+          const keysSet = new Set()
+          planCargado.menu.forEach(m => {
+            Object.entries(m?.meals || {}).forEach(([k, arr]) => {
+              if (Array.isArray(arr) && arr.length > 0) keysSet.add(k)
+            })
+          })
+          derivedBlocks = Array.from(keysSet)
+        } else if (typeof planCargado.menu === 'object') {
+          derivedBlocks = Object.keys(planCargado.menu)
+        }
+      }
+      setActiveBlocks(derivedBlocks && derivedBlocks.length > 0 ? derivedBlocks : ['desayuno', 'almuerzo', 'cena'])
       
       const req = planCargado.requerimientos || {}
       setLoadedParams({
         formula: req.formula || 'mifflin',
-        macrosPct: req.macros_pct || { prot: 25, fat: 25, carb: 50 },
+        macrosConfig: req.macros_config || req.macrosConfig || null,
+        macrosPct: req.macros_pct || null,
         caloriasMedidas: req.calorias || 2000,
         agua_ml: req.agua_ml
       })
@@ -1395,8 +1453,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
   const closeRecetaModal = (success) => {
     setRecetaModal({ open: false, mealKey: null, items: [], totals: {} })
     if (success === true) {
-      setToastMsg('¡Receta guardada exitosamente!')
-      setTimeout(() => setToastMsg(null), 3000)
+      showToast('¡Receta guardada exitosamente!', 'success')
     }
   }
 
@@ -1409,11 +1466,12 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
   const handleGuardar = async () => {
     setSaving(true)
     try {
-      // Construir el JSON de requerimientos
+      // Construir el JSON de requerimientos (incluyendo macros_config para rehidratación exacta)
       const requerimientos = {
-        formula:    calculatorParamsRef.current.formula,
-        calorias:   macroTargets.calorias,
-        agua_ml:    calculatorParamsRef.current.agua_ml || macroTargets.agua_ml,
+        formula:       calculatorParamsRef.current.formula,
+        calorias:      macroTargets.calorias,
+        agua_ml:       calculatorParamsRef.current.agua_ml ?? macroTargets.agua_ml,
+        macros_config: calculatorParamsRef.current.macrosConfig || { protGkg: 2.0, fatPct: 25, carbPct: 50 },
         macros_g: {
           proteinas:     macroTargets.proteinas,
           grasas:        macroTargets.grasas,
@@ -1497,7 +1555,10 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
     }
   }
 
-  const blocksToRender = MEAL_CONFIG_MASTER.filter(c => activeBlocks.includes(c.key))
+  const allMealConfigs = activeBlocks.includes('merienda')
+    ? [...MEAL_CONFIG_MASTER, LEGACY_MERIENDA]
+    : MEAL_CONFIG_MASTER
+  const blocksToRender = allMealConfigs.filter(c => activeBlocks.includes(c.key))
   const totalItems = activeBlocks.reduce((acc, key) => acc + (meals[key]?.length || 0), 0)
 
   return (

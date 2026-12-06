@@ -16,7 +16,10 @@ import {
 // =============================================================================
 // HELPERS
 // =============================================================================
-const n   = (v) => parseFloat(v) || 0
+const n = (v) => {
+  const num = parseFloat(v)
+  return Number.isFinite(num) && num > 0 ? num : 0
+}
 const fmt = (v, dec = 1) => (v != null && isFinite(v) && v !== 0 ? Number(v).toFixed(dec) : '--')
 const fmtZ = (v) => (v != null && isFinite(v) ? (v >= 0 ? `+${Number(v).toFixed(2)}` : Number(v).toFixed(2)) : '--')
 
@@ -45,23 +48,27 @@ const sanitizeNum = (val, decimals = 2, { allowZero = false, min = null, max = n
   return Math.round(num * factor) / factor
 }
 
-const mapDbRowToForm = (row, fallbackEdad, fallbackSexo) => ({
-  ...FORM_DEFAULT,
-  id: row.id,
-  fechaMedicion: row.fecha_medicion || new Date().toISOString().split('T')[0],
-  edad: fallbackEdad,
-  sexo: fallbackSexo,
-  masa: row.peso_kg != null ? String(row.peso_kg) : '',
-  talla: row.talla_cm != null ? String(row.talla_cm) : '',
-  pTriceps: row.pliegue_tricipital_mm != null ? String(row.pliegue_tricipital_mm) : '',
-  pBiceps: row.pliegue_bicipital_mm != null ? String(row.pliegue_bicipital_mm) : '',
-  pSubescapular: row.pliegue_subescapular_mm != null ? String(row.pliegue_subescapular_mm) : '',
-  pSupraespinal: row.pliegue_suprailiaco_mm != null ? String(row.pliegue_suprailiaco_mm) : '',
-  perCintura: row.circunferencia_cintura_cm != null ? String(row.circunferencia_cintura_cm) : '',
-  perCaderas: row.circunferencia_cadera_cm != null ? String(row.circunferencia_cadera_cm) : '',
-  perBrazoRel: row.circunferencia_brazo_cm != null ? String(row.circunferencia_brazo_cm) : '',
-  notas: row.notas || '',
-})
+const mapDbRowToForm = (row, fallbackEdad, fallbackSexo) => {
+  const savedIsak = (row?.datos_isak && typeof row.datos_isak === 'object') ? row.datos_isak : {}
+  return {
+    ...FORM_DEFAULT,
+    ...savedIsak,
+    id: row.id,
+    fechaMedicion: row.fecha_medicion || savedIsak.fechaMedicion || new Date().toISOString().split('T')[0],
+    edad: toValidEdad(fallbackEdad) || toValidEdad(savedIsak.edad) || '',
+    sexo: toIsakSexo(fallbackSexo) || toIsakSexo(savedIsak.sexo) || '',
+    masa: row.peso_kg != null ? String(row.peso_kg) : (savedIsak.masa || ''),
+    talla: row.talla_cm != null ? String(row.talla_cm) : (savedIsak.talla || ''),
+    pTriceps: row.pliegue_tricipital_mm != null ? String(row.pliegue_tricipital_mm) : (savedIsak.pTriceps || ''),
+    pBiceps: row.pliegue_bicipital_mm != null ? String(row.pliegue_bicipital_mm) : (savedIsak.pBiceps || ''),
+    pSubescapular: row.pliegue_subescapular_mm != null ? String(row.pliegue_subescapular_mm) : (savedIsak.pSubescapular || ''),
+    pSupraespinal: row.pliegue_suprailiaco_mm != null ? String(row.pliegue_suprailiaco_mm) : (savedIsak.pSupraespinal || ''),
+    perCintura: row.circunferencia_cintura_cm != null ? String(row.circunferencia_cintura_cm) : (savedIsak.perCintura || ''),
+    perCaderas: row.circunferencia_cadera_cm != null ? String(row.circunferencia_cadera_cm) : (savedIsak.perCaderas || ''),
+    perBrazoRel: row.circunferencia_brazo_cm != null ? String(row.circunferencia_brazo_cm) : (savedIsak.perBrazoRel || ''),
+    notas: row.notas || savedIsak.notas || '',
+  }
+}
 
 const FORM_DEFAULT = {
   edad: '', sexo: '',
@@ -208,7 +215,7 @@ const PIE_COLORS_TIS = ['#f59e0b', '#ef4444', '#3b82f6', '#94a3b8'] // Amber, Re
 // =============================================================================
 function calcularISAK(f, propsSexo) {
   const edad    = n(f.edad)
-  const sexo    = f.sexo || propsSexo // Usa el valor del form, o el prop por defecto
+  const sexo    = toIsakSexo(f.sexo || propsSexo) // Normalizado: evita que valores no binarios disparen cálculos binarios
   const masa    = n(f.masa)
   const tallaCm = n(f.talla)
   const talla   = tallaCm / 100
@@ -265,7 +272,7 @@ function calcularISAK(f, propsSexo) {
       0.00744 * brazoCorregido ** 2 +
       0.00088 * musloCorregido ** 2 +
       0.00441 * piernaCorregida ** 2
-    ) + 2.4 * sexoNum - 0.048 * 30 + 7.8
+    ) + 2.4 * sexoNum - 0.048 * edad + 7.8
     masaMuscular = Math.max(0, masaMuscular)
   }
   const masaResidual = Math.max(0, masa - masaAdiposa - masaOsea - masaMuscular)
@@ -335,11 +342,11 @@ function calcularISAK(f, propsSexo) {
     indiceDistribGrasa === 0 ? '--' :
     indiceDistribGrasa >= 1  ? 'Adiposidad central (android)' : 'Adiposidad periférica (ginoid)'
 
-  // Somatotipo Heath-Carter
-  const suma4P = pTriceps + pSubescapular + pSupraespinal + pMuslo
+  // Somatotipo Heath-Carter (3 pliegues estándar: tríceps, subescapular y supraespinal)
+  const suma3P = pTriceps + pSubescapular + pSupraespinal
   let endomorfia = 0
-  if (suma4P > 0 && tallaCm > 0) {
-    const s = suma4P * (170.18 / tallaCm)
+  if (suma3P > 0 && tallaCm > 0) {
+    const s = suma3P * (170.18 / tallaCm)
     endomorfia = Math.max(0.5, -0.7182 + 0.1451*s - 0.00068*s*s + 0.0000014*s*s*s)
   }
   let mesomorfia = 0
@@ -397,9 +404,10 @@ function calcularISAK(f, propsSexo) {
   const zMasaMuscular = calcZMass(masaMuscular, 25.55, 2.6)
   const zMasaOsea     = calcZMass(masaOsea, 10.49, 1.57)
 
-  // Coordenadas Somatocarta
-  const somatoX = endomorfia > 0 || ectomorfia > 0 ? ectomorfia - endomorfia : null
-  const somatoY = mesomorfia > 0 ? 2 * mesomorfia - (endomorfia + ectomorfia) : null
+  // Coordenadas Somatocarta (requiere los 3 componentes > 0)
+  const hasSomatoCoords = endomorfia > 0 && mesomorfia > 0 && ectomorfia > 0
+  const somatoX = hasSomatoCoords ? ectomorfia - endomorfia : null
+  const somatoY = hasSomatoCoords ? 2 * mesomorfia - (endomorfia + ectomorfia) : null
 
   return {
     suma6, suma8,
@@ -519,6 +527,12 @@ export default function AntropometriaISAK({
     onAfterPrint: () => setShowPrintModal(false)
   })
 
+  // Ref de historial para leer borradores sin usar updaters con side-effects
+  const historyRef = useRef(history)
+  useEffect(() => {
+    historyRef.current = history
+  }, [history])
+
   // Sincronizar el array de historial con localStorage (aislado por pacienteId)
   useEffect(() => {
     try {
@@ -537,7 +551,7 @@ export default function AntropometriaISAK({
     }))
   }, [pacienteEdad, pacienteSexo])
 
-  // Cargar historial guardado de Supabase cuando exista anamnesisId (si no hay borrador local)
+  // Cargar historial guardado de Supabase priorizando siempre registros reales sobre localStorage
   useEffect(() => {
     if (!anamnesisId) return
     let cancelled = false
@@ -545,7 +559,7 @@ export default function AntropometriaISAK({
       try {
         const { data, error } = await supabase
           .from('medidas_antropometricas')
-          .select('id, fecha_medicion, peso_kg, talla_cm, pliegue_tricipital_mm, pliegue_bicipital_mm, pliegue_subescapular_mm, pliegue_suprailiaco_mm, circunferencia_cintura_cm, circunferencia_cadera_cm, circunferencia_brazo_cm, notas')
+          .select('id, fecha_medicion, peso_kg, talla_cm, pliegue_tricipital_mm, pliegue_bicipital_mm, pliegue_subescapular_mm, pliegue_suprailiaco_mm, circunferencia_cintura_cm, circunferencia_cadera_cm, circunferencia_brazo_cm, notas, datos_isak')
           .eq('anamnesis_id', anamnesisId)
           .order('fecha_medicion', { ascending: false })
           .order('created_at', { ascending: false })
@@ -553,28 +567,13 @@ export default function AntropometriaISAK({
 
         const edadNorm = toValidEdad(pacienteEdad)
         const sexoNorm = toIsakSexo(pacienteSexo)
-        setHistory(prev => {
-          const byId = new Map(prev.filter(item => item.id).map(item => [item.id, item]))
-          const merged = data.map(row => {
-            const localItem = byId.get(row.id)
-            if (localItem) {
-              return {
-                ...localItem,
-                edad: edadNorm || localItem.edad,
-                sexo: sexoNorm || toIsakSexo(localItem.sexo),
-              }
-            }
-            return mapDbRowToForm(row, edadNorm, sexoNorm)
-          })
-          // Mantener cualquier borrador local sin id (evaluación aún no subida)
-          const unsavedLocal = prev.filter(item => !item.id && (item.masa || item.talla))
-          const finalHist = [...unsavedLocal, ...merged]
-          if (finalHist.length > 0 && activeIndex === -1 && !form.masa && !form.talla) {
-            setActiveIndex(0)
-            setForm(finalHist[0])
-          }
-          return finalHist
-        })
+        const mergedFromDb = data.map(row => mapDbRowToForm(row, edadNorm, sexoNorm))
+        const unsavedLocal = historyRef.current.filter(item => !item.id && (item.masa || item.talla))
+        const finalHist = [...mergedFromDb, ...unsavedLocal]
+
+        setHistory(finalHist)
+        setActiveIndex(0)
+        setForm(mergedFromDb[0])
       } catch (e) {
         console.warn('No se pudo cargar historial de medidas ISAK:', e)
       }
@@ -588,7 +587,11 @@ export default function AntropometriaISAK({
   const [savedOk, setSavedOk] = useState(false)
 
   const handleChange = useCallback((e) => {
-    const { name, value } = e.target
+    const { name, value, type } = e.target
+    if (type === 'number' && value !== '') {
+      const parsed = parseFloat(value)
+      if (parsed < 0) return
+    }
     setForm(prev => ({ ...prev, [name]: value }))
   }, [])
 
@@ -625,10 +628,10 @@ export default function AntropometriaISAK({
   const handleGuardar = async () => {
     if (!tenantId) { alert('Falta el ID del consultorio (tenant).'); return }
 
-    const pesoSanitized = sanitizeNum(form.masa, 2)
-    const tallaSanitized = sanitizeNum(form.talla, 1)
+    const pesoSanitized = sanitizeNum(form.masa, 2, { min: 1, max: 500 })
+    const tallaSanitized = sanitizeNum(form.talla, 1, { min: 30, max: 260 })
     if (!pesoSanitized || !tallaSanitized) {
-      alert('Ingresa un peso (kg) y una talla (cm) válidos mayores a 0.')
+      alert('Ingresa un peso (1–500 kg) y una talla (30–260 cm) válidos.')
       return
     }
 
@@ -666,24 +669,31 @@ export default function AntropometriaISAK({
       }
       if (!anId) { alert('Falta el ID del expediente.'); return }
 
+      const formFullSnapshot = {
+        ...form,
+        edad: toValidEdad(form.edad || pacienteEdad),
+        sexo: toIsakSexo(form.sexo || pacienteSexo),
+      }
+
       const payload = {
         anamnesis_id:              anId,
         tenant_id:                 tenantId,
         fecha_medicion:            form.fechaMedicion || new Date().toISOString().split('T')[0],
         peso_kg:                   pesoSanitized,
         talla_cm:                  tallaSanitized,
-        pliegue_tricipital_mm:     sanitizeNum(form.pTriceps, 1),
-        pliegue_bicipital_mm:      sanitizeNum(form.pBiceps, 1),
-        pliegue_subescapular_mm:   sanitizeNum(form.pSubescapular, 1),
-        pliegue_suprailiaco_mm:    sanitizeNum(form.pSupraespinal, 1),
-        circunferencia_cintura_cm: sanitizeNum(form.perCintura, 1),
-        circunferencia_cadera_cm:  sanitizeNum(form.perCaderas, 1),
-        circunferencia_brazo_cm:   sanitizeNum(form.perBrazoRel, 1),
-        masa_muscular_kg:          sanitizeNum(calc.masaMuscular, 2),
-        masa_grasa_kg:             sanitizeNum(calc.masaAdiposa, 2),
-        masa_grasa_pct:            sanitizeNum(calc.pctGrasa, 1, { allowZero: true, min: 0, max: 100 }),
-        masa_osea_kg:              sanitizeNum(calc.masaOsea, 2),
-        notas:                     form.notas?.trim() || null
+        pliegue_tricipital_mm:     sanitizeNum(form.pTriceps, 1, { max: 150 }),
+        pliegue_bicipital_mm:      sanitizeNum(form.pBiceps, 1, { max: 150 }),
+        pliegue_subescapular_mm:   sanitizeNum(form.pSubescapular, 1, { max: 150 }),
+        pliegue_suprailiaco_mm:    sanitizeNum(form.pSupraespinal, 1, { max: 150 }),
+        circunferencia_cintura_cm: sanitizeNum(form.perCintura, 1, { max: 300 }),
+        circunferencia_cadera_cm:  sanitizeNum(form.perCaderas, 1, { max: 300 }),
+        circunferencia_brazo_cm:   sanitizeNum(form.perBrazoRel, 1, { max: 150 }),
+        masa_muscular_kg:          sanitizeNum(calc.masaMuscular, 2, { max: 400 }),
+        masa_grasa_kg:             sanitizeNum(calc.masaAdiposa, 2, { max: 400 }),
+        masa_grasa_pct:            sanitizeNum(Math.min(100, calc.pctGrasa), 1, { allowZero: true, min: 0, max: 100 }),
+        masa_osea_kg:              sanitizeNum(calc.masaOsea, 2, { max: 200 }),
+        notas:                     form.notas?.trim() || null,
+        datos_isak:                formFullSnapshot,
       }
 
       if (form.id) payload.id = form.id // UPSERT en supabase si ya existía
@@ -691,22 +701,19 @@ export default function AntropometriaISAK({
       const { data, error } = await supabase.from('medidas_antropometricas').upsert(payload).select().single()
       if (error) throw error
 
-      const formGuardado = { ...form, id: data?.id || form.id }
+      const formGuardado = { ...formFullSnapshot, id: data?.id || form.id }
       setForm(formGuardado) // Actualiza el form activo con el ID real
 
-      // PARTE 4: LÓGICA DE GUARDADO INTELIGENTE (HISTORIAL)
-      setHistory(prev => {
-        const newHist = [...prev]
-        if (activeIndex === -1) {
-          // Evaluación nueva -> Agregar al inicio
-          newHist.unshift(formGuardado)
-          setActiveIndex(0)
-        } else {
-          // Editando evaluación existente -> Actualizarla
-          newHist[activeIndex] = formGuardado
-        }
-        return newHist
-      })
+      // PARTE 4: LÓGICA DE GUARDADO INTELIGENTE (HISTORIAL fuera del updater)
+      const currentHist = [...historyRef.current]
+      if (activeIndex === -1) {
+        currentHist.unshift(formGuardado)
+        setHistory(currentHist)
+        setActiveIndex(0)
+      } else {
+        currentHist[activeIndex] = formGuardado
+        setHistory(currentHist)
+      }
 
       setSavedOk(true)
       onGuardado?.(data)
@@ -1160,8 +1167,8 @@ export default function AntropometriaISAK({
                 ))}
               </div>
 
-              {/* Somatocarta */}
-              {calc.somatoX !== null && (
+              {/* Somatocarta (requiere los 3 componentes > 0) */}
+              {calc.somatoX !== null && calc.somatoY !== null && (
                 <div>
                   <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                     Somatocarta · X={fmt(calc.somatoX, 2)} · Y={fmt(calc.somatoY, 2)}

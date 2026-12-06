@@ -390,8 +390,8 @@ export function calcularEquivalentesAutomatico(metas, locks = {}, currentEquival
 
   // Límites razonables para mantener una dieta realista en la búsqueda local
   const bounds = {
-    verduras:    [2, 8],
-    frutas:      [1, 6],
+    verduras:    [targetHco < 45 ? 0 : 2, 8],
+    frutas:      [targetHco < 45 ? 0 : 1, 6],
     cereales_sg: [0, 20],
     leguminosas: [0, 3],
     aoa_mbag:    [0, 15],

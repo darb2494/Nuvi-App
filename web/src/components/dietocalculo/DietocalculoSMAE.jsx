@@ -237,6 +237,38 @@ export default function DietocalculoSMAE({
     }
   }, [isExpedienteMode, fetchHistorial])
 
+  // Sincroniza calcState si patientSource llega o cambia tardíamente mientras se crea un control nuevo
+  useEffect(() => {
+    if (!isExpedienteMode || loadingHistorial || registroActivoId) return
+    setState(prev => {
+      const nextCalc = {
+        ...prev.calcState,
+        sexo:            patientNorm.sexo,
+        edad:            patientNorm.edad,
+        peso:            patientNorm.peso,
+        talla:           patientNorm.talla,
+        factorActividad: patientNorm.factorActividad,
+        ajustePct:       patientNorm.ajustePct,
+      }
+      const { getFinal } = calcularRequerimientoEnergetico(nextCalc)
+      const nextKcal = nextCalc.formula === 'manual'
+        ? prev.kcalMeta
+        : (getFinal > 0 ? getFinal : prev.kcalMeta)
+      if (
+        prev.calcState.sexo === nextCalc.sexo &&
+        prev.calcState.edad === nextCalc.edad &&
+        prev.calcState.peso === nextCalc.peso &&
+        prev.calcState.talla === nextCalc.talla &&
+        prev.calcState.factorActividad === nextCalc.factorActividad &&
+        prev.calcState.ajustePct === nextCalc.ajustePct &&
+        prev.kcalMeta === nextKcal
+      ) {
+        return prev
+      }
+      return { ...prev, calcState: nextCalc, kcalMeta: nextKcal }
+    })
+  }, [isExpedienteMode, loadingHistorial, registroActivoId, patientNorm])
+
   // Derivados globales
   const pesoRef = safeNum(state.calcState?.peso, 0)
 
@@ -254,7 +286,8 @@ export default function DietocalculoSMAE({
 
   // Impresión / PDF 100% aislada con react-to-print
   const printRef = useRef(null)
-  const printFechaISO = (fechaControlActivo ? new Date(fechaControlActivo) : new Date())
+  const parsedPrintDate = fechaControlActivo ? new Date(fechaControlActivo) : new Date()
+  const printFechaISO = (!isNaN(parsedPrintDate.getTime()) ? parsedPrintDate : new Date())
     .toISOString()
     .slice(0, 10)
   const printNombreClean = (patientNorm.nombre || controlNombre || 'Sandbox')
