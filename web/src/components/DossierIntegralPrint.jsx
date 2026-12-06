@@ -241,6 +241,11 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
   const reqProteinas = Number.isFinite(Number(reqObj.macros_g?.proteinas)) ? Number(reqObj.macros_g.proteinas) : 0
   const reqGrasas = Number.isFinite(Number(reqObj.macros_g?.grasas)) ? Number(reqObj.macros_g.grasas) : 0
   const reqCarbos = Number.isFinite(Number(reqObj.macros_g?.carbohidratos)) ? Number(reqObj.macros_g.carbohidratos) : 0
+  const rawAguaMl = Number(reqObj?.agua_ml)
+  const fallbackAguaMl = peso !== null ? Math.round(peso * 35) : 0
+  const reqAguaMl = (Number.isFinite(rawAguaMl) && rawAguaMl > 0) ? rawAguaMl : fallbackAguaMl
+  const reqAguaLitros = reqAguaMl > 0 ? (reqAguaMl / 1000).toFixed(1) : '--'
+  const reqAguaVasos = reqAguaMl > 0 ? Math.round(reqAguaMl / 250) : null
 
   // Menús estructurados (soporta multi-menú en array y formato antiguo en objeto plano)
   const rawMenu = planObj.menu
@@ -528,37 +533,51 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </div>
             ) : (
             <>
-            <div className="grid grid-cols-4 gap-4 print:grid-cols-4 mb-6 w-full">
+            <div className="grid grid-cols-5 gap-3 print:grid-cols-5 mb-6 w-full">
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center print:bg-amber-50">
-                <span className="block text-[11px] font-bold text-amber-800 uppercase tracking-wider print:text-gray-700">
+                <span className="block text-[10px] font-bold text-amber-800 uppercase tracking-wider print:text-gray-700">
                   Calorías Totales
                 </span>
-                <span className="text-2xl font-black text-amber-900 print:text-black mt-1 block">
+                <span className="text-xl font-black text-amber-900 print:text-black mt-1 block">
                   {Math.round(reqCalorias)} <span className="text-xs font-semibold">kcal</span>
                 </span>
               </div>
               <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-center print:bg-rose-50">
-                <span className="block text-[11px] font-bold text-rose-800 uppercase tracking-wider print:text-gray-700">
+                <span className="block text-[10px] font-bold text-rose-800 uppercase tracking-wider print:text-gray-700">
                   Proteínas
                 </span>
-                <span className="text-2xl font-black text-rose-900 print:text-black mt-1 block">
+                <span className="text-xl font-black text-rose-900 print:text-black mt-1 block">
                   {Math.round(reqProteinas)} <span className="text-xs font-semibold">g</span>
                 </span>
               </div>
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center print:bg-amber-50">
-                <span className="block text-[11px] font-bold text-amber-800 uppercase tracking-wider print:text-gray-700">
+                <span className="block text-[10px] font-bold text-amber-800 uppercase tracking-wider print:text-gray-700">
                   Grasas
                 </span>
-                <span className="text-2xl font-black text-amber-900 print:text-black mt-1 block">
+                <span className="text-xl font-black text-amber-900 print:text-black mt-1 block">
                   {Math.round(reqGrasas)} <span className="text-xs font-semibold">g</span>
                 </span>
               </div>
               <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-center print:bg-teal-50">
-                <span className="block text-[11px] font-bold text-teal-800 uppercase tracking-wider print:text-gray-700">
+                <span className="block text-[10px] font-bold text-teal-800 uppercase tracking-wider print:text-gray-700">
                   Carbohidratos
                 </span>
-                <span className="text-2xl font-black text-teal-900 print:text-black mt-1 block">
+                <span className="text-xl font-black text-teal-900 print:text-black mt-1 block">
                   {Math.round(reqCarbos)} <span className="text-xs font-semibold">g</span>
+                </span>
+              </div>
+              <div
+                className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-center print:bg-sky-50"
+                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+              >
+                <span className="block text-[10px] font-bold text-sky-800 uppercase tracking-wider print:text-gray-700">
+                  Hidratación
+                </span>
+                <span className="text-xl font-black text-sky-900 print:text-black mt-1 block">
+                  {reqAguaLitros} <span className="text-xs font-semibold">L</span>
+                </span>
+                <span className="block text-[10px] font-medium text-sky-700 mt-0.5 print:text-gray-600">
+                  {reqAguaVasos !== null ? `~${reqAguaVasos} vasos/día` : 'Según tolerancia'}
                 </span>
               </div>
             </div>
