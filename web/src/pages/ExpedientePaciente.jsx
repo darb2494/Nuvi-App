@@ -17,6 +17,7 @@ import HistorialEvolucion from '../components/HistorialEvolucion'
 import AntropometriaISAK from '../components/AntropometriaISAK'
 import ExportDashboardModal from '../components/ExportDashboardModal'
 import AnamnesisForm from '../components/AnamnesisForm'
+import DietocalculoSMAE from '../components/dietocalculo/DietocalculoSMAE'
 import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
 
 // ── Datos Falsos ─────────────────────────────────────────────────────────────
@@ -230,6 +231,7 @@ export default function ExpedientePaciente() {
     { id: 'anamnesis',  label: 'Anamnesis'         },
     { id: 'seguimiento', label: 'Seguimiento Clínico' },
     { id: 'plan',       label: 'Plan Nutricional'  },
+    { id: 'dietocalculo_smae', label: 'Dietocálculo SMAE', badge: 'Beta' },
     { id: 'evolucion',  label: 'Evolución'         },
     { id: 'historial',  label: 'Historial Planes'  },
   ]
@@ -353,7 +355,12 @@ export default function ExpedientePaciente() {
                 activeTab === tab.id ? 'border-teal-500 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              {tab.badge && (
+                <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-700">
+                  {tab.badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -563,6 +570,21 @@ export default function ExpedientePaciente() {
             paciente={paciente}
             pacienteData={pacienteData}
             onCargarPlan={handleCargarPlan}
+          />
+        )}
+
+        {/* ================================================================
+            PESTAÑA: DIETOCÁLCULO SMAE (BETA)
+            ================================================================ */}
+        {activeTab === 'dietocalculo_smae' && (
+          <DietocalculoSMAE
+            key={id}
+            pacienteId={id}
+            pacienteData={{
+              ...pacienteData,
+              nombre: nombrePaciente,
+              tenant_id: paciente?.tenant_id,
+            }}
           />
         )}
 

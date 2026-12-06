@@ -73,6 +73,92 @@ export function round1(val) {
   return Math.round(num * 10) / 10
 }
 
+// ── Normalización defensiva de datos del paciente para herencia clínica ──────
+export function normalizarDatosPaciente(pacienteData = null) {
+  if (!pacienteData || typeof pacienteData !== 'object') {
+    return {
+      nombre: '',
+      sexo: 'femenino',
+      edad: 28,
+      peso: 65,
+      talla: 165,
+      pesoReal: null,
+      tallaReal: null,
+      factorActividad: 1.55,
+      ajustePct: 0,
+    }
+  }
+
+  // Nombre
+  const nombre = (
+    pacienteData.nombre ||
+    `${pacienteData.first_name || ''} ${pacienteData.last_name || ''}`.trim()
+  ).trim()
+
+  // Sexo / Género ('M'/'Masculino'/'masculino' vs 'F'/'Femenino'/'femenino')
+  const rawSexo = String(pacienteData.sexo ?? pacienteData.genero ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+  const sexo = ['m', 'masculino', 'hombre', 'male', 'varon'].includes(rawSexo)
+    ? 'masculino'
+    : 'femenino'
+
+  // Edad (directa o calculada desde fecha_nacimiento)
+  let edad = 28
+  const edadDirecta = parseInt(pacienteData.edad, 10)
+  if (Number.isFinite(edadDirecta) && edadDirecta > 0 && edadDirecta < 130) {
+    edad = edadDirecta
+  } else if (pacienteData.fecha_nacimiento) {
+    const birth = new Date(pacienteData.fecha_nacimiento)
+    if (!isNaN(birth.getTime())) {
+      const today = new Date()
+      let calc = today.getFullYear() - birth.getFullYear()
+      const m = today.getMonth() - birth.getMonth()
+      if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) calc--
+      if (calc > 0 && calc < 130) edad = calc
+    }
+  }
+
+  // Peso (kg) y Talla (cm)
+  const rawPeso = parseFloat(pacienteData.peso ?? pacienteData.peso_kg)
+  const pesoReal = Number.isFinite(rawPeso) && rawPeso > 0 ? rawPeso : null
+  const peso = pesoReal ?? 65
+
+  const rawTalla = parseFloat(pacienteData.altura ?? pacienteData.talla ?? pacienteData.talla_cm)
+  const tallaReal = Number.isFinite(rawTalla) && rawTalla > 0 ? rawTalla : null
+  const talla = tallaReal ?? 165
+
+  // Factor de actividad física
+  let factorActividad = 1.55
+  const rawAct = pacienteData.factorActividad ?? pacienteData.actividad
+  const numAct = parseFloat(rawAct)
+  if (Number.isFinite(numAct) && numAct >= 1.1 && numAct <= 2.5) {
+    factorActividad = numAct
+  } else if (typeof rawAct === 'string' && rawAct.trim()) {
+    const a = rawAct.toLowerCase()
+    if (a.includes('sedentario')) factorActividad = 1.2
+    else if (a.includes('liger')) factorActividad = 1.375
+    else if (a.includes('moderad')) factorActividad = 1.55
+    else if (a.includes('muy activo') || a.includes('atleta')) factorActividad = 1.9
+    else if (a.includes('activo')) factorActividad = 1.725
+  }
+
+  // Objetivo (factor 0.8..1.2 → ajuste % -20..+20, o porcentaje directo)
+  let ajustePct = 0
+  const rawObj = parseFloat(pacienteData.objetivo)
+  if (Number.isFinite(rawObj)) {
+    if (rawObj >= 0.5 && rawObj <= 1.5) {
+      ajustePct = Math.round((rawObj - 1) * 100)
+    } else if (rawObj >= -50 && rawObj <= 50) {
+      ajustePct = Math.round(rawObj)
+    }
+  }
+
+  return { nombre, sexo, edad, peso, talla, pesoReal, tallaReal, factorActividad, ajustePct }
+}
+
 // ── Cálculo de Requerimiento Energético (Pestaña 1) ───────────────────────────
 export function calcularRequerimientoEnergetico({
   sexo = 'masculino',
