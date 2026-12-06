@@ -175,19 +175,23 @@ export default function ExpedientePaciente() {
           console.warn('No se pudo cargar el último plan', e)
         }
 
-        // 4. Obtener medidas históricas para gráficas
+        // 4. Obtener medidas históricas para gráficas y último peso/talla actual
+        let ultimaMedida = null
         if (currentAnamnesisId) {
           try {
             const { data: medidasData } = await supabase
               .from('medidas_antropometricas')
-              .select('fecha_medicion, peso_kg, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera')
+              .select('id, fecha_medicion, peso_kg, talla_cm, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera')
               .eq('anamnesis_id', currentAnamnesisId)
               .order('fecha_medicion', { ascending: true })
+              .order('created_at', { ascending: true })
             if (medidasData && medidasData.length > 0) {
+              ultimaMedida = medidasData[medidasData.length - 1]
               setHistorialConsultas(medidasData.map(m => {
                 const dateObj = new Date(m.fecha_medicion)
                 dateObj.setMinutes(dateObj.getMinutes() + dateObj.getTimezoneOffset())
                 return {
+                  id: m.id,
                   fecha: dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' }),
                   peso: m.peso_kg ? parseFloat(m.peso_kg) : null,
                   porcentajeGrasa: m.masa_grasa_pct ? parseFloat(m.masa_grasa_pct) : null,
@@ -199,6 +203,14 @@ export default function ExpedientePaciente() {
           } catch (e) {
             console.warn('No se pudieron cargar medidas antropométricas', e)
           }
+        }
+
+        if (ultimaMedida) {
+          setPacienteData(prev => ({
+            ...prev,
+            peso: ultimaMedida.peso_kg != null ? parseFloat(ultimaMedida.peso_kg) : prev.peso,
+            altura: ultimaMedida.talla_cm != null ? parseFloat(ultimaMedida.talla_cm) : prev.altura,
+          }))
         }
 
       } catch (err) {
@@ -457,6 +469,7 @@ export default function ExpedientePaciente() {
             al montar, AnamnesisForm rehidrata todos los datos guardados desde Supabase. */}
         <div className={activeTab === 'anamnesis' ? '' : 'hidden'}>
           <AnamnesisForm
+            key={id}
             pacienteId={id}
             tenantId={paciente?.tenant_id}
             anamnesisId={anamnesisId}
@@ -472,11 +485,37 @@ export default function ExpedientePaciente() {
             ================================================================ */}
         {activeTab === 'antropometria' && (
           <AntropometriaISAK
+            key={id}
             pacienteId={id}
             anamnesisId={anamnesisId}
+            pacienteEdad={pacienteData.edad}
             pacienteSexo={pacienteData.sexo}
             tenantId={paciente?.tenant_id}
-            onGuardado={() => {}}
+            onAnamnesisCreated={(newId) => setAnamnesisId(newId)}
+            onGuardado={(medidaGuardada) => {
+              if (!medidaGuardada) return
+              setPacienteData(prev => ({
+                ...prev,
+                peso: medidaGuardada.peso_kg != null ? parseFloat(medidaGuardada.peso_kg) : prev.peso,
+                altura: medidaGuardada.talla_cm != null ? parseFloat(medidaGuardada.talla_cm) : prev.altura,
+              }))
+              setHistorialConsultas(prev => {
+                const dateObj = new Date(medidaGuardada.fecha_medicion)
+                dateObj.setMinutes(dateObj.getMinutes() + dateObj.getTimezoneOffset())
+                const item = {
+                  id: medidaGuardada.id,
+                  fecha: dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' }),
+                  peso: medidaGuardada.peso_kg ? parseFloat(medidaGuardada.peso_kg) : null,
+                  porcentajeGrasa: medidaGuardada.masa_grasa_pct ? parseFloat(medidaGuardada.masa_grasa_pct) : null,
+                  masaMuscular: medidaGuardada.masa_muscular_kg ? parseFloat(medidaGuardada.masa_muscular_kg) : null,
+                  icc: medidaGuardada.indice_cintura_cadera ? parseFloat(medidaGuardada.indice_cintura_cadera) : null
+                }
+                const exists = item.id && prev.some(x => x.id === item.id)
+                return exists
+                  ? prev.map(x => (x.id === item.id ? item : x))
+                  : [...prev, item]
+              })
+            }}
           />
         )}
 

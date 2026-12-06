@@ -1,12 +1,12 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import {
   Save, FlaskConical, Ruler, Dumbbell, Activity,
-  ChevronDown, ChevronUp, Check, Info, BarChart2, Trash2, Printer, X
+  ChevronDown, ChevronUp, Check, Info, BarChart2, Trash2, Printer, X, AlertTriangle
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import { supabase } from '../lib/supabaseClient'
 import ReporteISAKPrint from './ReporteISAKPrint'
-import { esMasculino } from '../lib/genero'
+import { esMasculino, normalizeGenero } from '../lib/genero'
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ZAxis, ReferenceLine
@@ -19,7 +19,48 @@ const n   = (v) => parseFloat(v) || 0
 const fmt = (v, dec = 1) => (v != null && isFinite(v) && v !== 0 ? Number(v).toFixed(dec) : '--')
 const fmtZ = (v) => (v != null && isFinite(v) ? (v >= 0 ? `+${Number(v).toFixed(2)}` : Number(v).toFixed(2)) : '--')
 
-const STORAGE_KEY = 'nuvi_antropometria_draft'
+const getStorageKey = (pacienteId) => `nuvi_antropometria_draft_${pacienteId || 'default'}`
+
+const toIsakSexo = (raw) => {
+  const g = normalizeGenero(raw)
+  return g === 'masculino' || g === 'femenino' ? g : ''
+}
+
+const toValidEdad = (raw) => {
+  const num = parseInt(raw, 10)
+  return Number.isFinite(num) && num > 0 && num < 130 ? String(num) : ''
+}
+
+// Sanitiza valores numéricos antes de enviarlos a Supabase (nunca NaN, Infinity ni '')
+const sanitizeNum = (val, decimals = 2, { allowZero = false, min = null, max = null } = {}) => {
+  if (val === '' || val === null || val === undefined) return null
+  const num = Number(val)
+  if (!Number.isFinite(num)) return null
+  if (!allowZero && num <= 0) return null
+  if (allowZero && num < 0) return null
+  if (min !== null && num < min) return null
+  if (max !== null && num > max) return null
+  const factor = Math.pow(10, decimals)
+  return Math.round(num * factor) / factor
+}
+
+const mapDbRowToForm = (row, fallbackEdad, fallbackSexo) => ({
+  ...FORM_DEFAULT,
+  id: row.id,
+  fechaMedicion: row.fecha_medicion || new Date().toISOString().split('T')[0],
+  edad: fallbackEdad,
+  sexo: fallbackSexo,
+  masa: row.peso_kg != null ? String(row.peso_kg) : '',
+  talla: row.talla_cm != null ? String(row.talla_cm) : '',
+  pTriceps: row.pliegue_tricipital_mm != null ? String(row.pliegue_tricipital_mm) : '',
+  pBiceps: row.pliegue_bicipital_mm != null ? String(row.pliegue_bicipital_mm) : '',
+  pSubescapular: row.pliegue_subescapular_mm != null ? String(row.pliegue_subescapular_mm) : '',
+  pSupraespinal: row.pliegue_suprailiaco_mm != null ? String(row.pliegue_suprailiaco_mm) : '',
+  perCintura: row.circunferencia_cintura_cm != null ? String(row.circunferencia_cintura_cm) : '',
+  perCaderas: row.circunferencia_cadera_cm != null ? String(row.circunferencia_cadera_cm) : '',
+  perBrazoRel: row.circunferencia_brazo_cm != null ? String(row.circunferencia_brazo_cm) : '',
+  notas: row.notas || '',
+})
 
 const FORM_DEFAULT = {
   edad: '', sexo: '',
@@ -410,15 +451,31 @@ const fmtKg = (v) => (v != null && isFinite(v) && v > 0 ? Number(v).toFixed(2).r
 // =============================================================================
 // COMPONENTE PRINCIPAL
 // =============================================================================
-export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId, onGuardado }) {
-  // PARTE 2: LÓGICA DE ESTADO (ARRAY DE EVALUACIONES)
+export default function AntropometriaISAK({
+  pacienteId,
+  anamnesisId,
+  pacienteEdad,
+  pacienteSexo,
+  tenantId,
+  onAnamnesisCreated,
+  onGuardado,
+}) {
+  const storageKey = getStorageKey(pacienteId)
+
+  const buildInitialForm = useCallback(() => ({
+    ...FORM_DEFAULT,
+    fechaMedicion: new Date().toISOString().split('T')[0],
+    edad: toValidEdad(pacienteEdad),
+    sexo: toIsakSexo(pacienteSexo),
+  }), [pacienteEdad, pacienteSexo])
+
+  // PARTE 2: LÓGICA DE ESTADO (ARRAY DE EVALUACIONES POR PACIENTE)
   const [history, setHistory] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY)
+      const saved = localStorage.getItem(storageKey)
       if (saved) {
         const parsed = JSON.parse(saved)
         if (Array.isArray(parsed)) return parsed
-        // Migración por si había un objeto antiguo guardado
         if (Object.keys(parsed).length > 0) return [parsed]
       }
       return []
@@ -428,7 +485,16 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
   })
 
   const [activeIndex, setActiveIndex] = useState(history.length > 0 ? 0 : -1)
-  const [form, setForm] = useState(history.length > 0 ? history[0] : FORM_DEFAULT)
+  const [form, setForm] = useState(() => {
+    const edadNorm = toValidEdad(pacienteEdad)
+    const sexoNorm = toIsakSexo(pacienteSexo)
+    const base = history.length > 0 ? history[0] : FORM_DEFAULT
+    return {
+      ...base,
+      edad: edadNorm || base.edad || '',
+      sexo: sexoNorm || toIsakSexo(base.sexo) || '',
+    }
+  })
 
   // PARTE 1 & 4: ESTADO Y REFERENCIA PARA EXPORTACIÓN PDF
   const [showPrintModal, setShowPrintModal] = useState(false)
@@ -445,12 +511,70 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
     onAfterPrint: () => setShowPrintModal(false)
   })
 
-  // Sincronizar el array de historial con localStorage
+  // Sincronizar el array de historial con localStorage (aislado por pacienteId)
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
+      localStorage.setItem(storageKey, JSON.stringify(history))
     } catch { /* ignorar silent fallback */ }
-  }, [history])
+  }, [history, storageKey])
+
+  // Sincronizar siempre edad y sexo desde la fuente única de la ficha del paciente
+  useEffect(() => {
+    const edadNorm = toValidEdad(pacienteEdad)
+    const sexoNorm = toIsakSexo(pacienteSexo)
+    setForm(prev => ({
+      ...prev,
+      edad: edadNorm || prev.edad,
+      sexo: sexoNorm || toIsakSexo(prev.sexo) || '',
+    }))
+  }, [pacienteEdad, pacienteSexo])
+
+  // Cargar historial guardado de Supabase cuando exista anamnesisId (si no hay borrador local)
+  useEffect(() => {
+    if (!anamnesisId) return
+    let cancelled = false
+    const cargarMedidas = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('medidas_antropometricas')
+          .select('id, fecha_medicion, peso_kg, talla_cm, pliegue_tricipital_mm, pliegue_bicipital_mm, pliegue_subescapular_mm, pliegue_suprailiaco_mm, circunferencia_cintura_cm, circunferencia_cadera_cm, circunferencia_brazo_cm, notas')
+          .eq('anamnesis_id', anamnesisId)
+          .order('fecha_medicion', { ascending: false })
+          .order('created_at', { ascending: false })
+        if (error || cancelled || !data || data.length === 0) return
+
+        const edadNorm = toValidEdad(pacienteEdad)
+        const sexoNorm = toIsakSexo(pacienteSexo)
+        setHistory(prev => {
+          const byId = new Map(prev.filter(item => item.id).map(item => [item.id, item]))
+          const merged = data.map(row => {
+            const localItem = byId.get(row.id)
+            if (localItem) {
+              return {
+                ...localItem,
+                edad: edadNorm || localItem.edad,
+                sexo: sexoNorm || toIsakSexo(localItem.sexo),
+              }
+            }
+            return mapDbRowToForm(row, edadNorm, sexoNorm)
+          })
+          // Mantener cualquier borrador local sin id (evaluación aún no subida)
+          const unsavedLocal = prev.filter(item => !item.id && (item.masa || item.talla))
+          const finalHist = [...unsavedLocal, ...merged]
+          if (finalHist.length > 0 && activeIndex === -1 && !form.masa && !form.talla) {
+            setActiveIndex(0)
+            setForm(finalHist[0])
+          }
+          return finalHist
+        })
+      } catch (e) {
+        console.warn('No se pudo cargar historial de medidas ISAK:', e)
+      }
+    }
+    cargarMedidas()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anamnesisId, pacienteId])
 
   const [saving, setSaving]   = useState(false)
   const [savedOk, setSavedOk] = useState(false)
@@ -462,8 +586,8 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
 
   const handleLimpiar = useCallback(() => {
     if (!window.confirm('¿Borrar los datos del formulario actual? (No borrará el historial guardado, solo limpiará la pantalla)')) return
-    setForm({ ...FORM_DEFAULT, fechaMedicion: new Date().toISOString().split('T')[0] })
-  }, [])
+    setForm(buildInitialForm())
+  }, [buildInitialForm])
 
   const calc = useMemo(() => calcularISAK(form, pacienteSexo), [form, pacienteSexo])
 
@@ -487,38 +611,81 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
     ].filter(d => d.value > 0)
   }, [calc, form.masa])
 
+  const tallaNum = form.talla === '' ? null : parseFloat(form.talla)
+  const tallaFueraDeRango = tallaNum !== null && (!Number.isFinite(tallaNum) || tallaNum < 100 || tallaNum > 230)
+
   const handleGuardar = async () => {
-    if (!anamnesisId || !tenantId) { alert('Falta el ID del expediente.'); return }
+    if (!tenantId) { alert('Falta el ID del consultorio (tenant).'); return }
+
+    const pesoSanitized = sanitizeNum(form.masa, 2)
+    const tallaSanitized = sanitizeNum(form.talla, 1)
+    if (!pesoSanitized || !tallaSanitized) {
+      alert('Ingresa un peso (kg) y una talla (cm) válidos mayores a 0.')
+      return
+    }
+
+    if (tallaFueraDeRango) {
+      const ok = window.confirm(
+        `La talla ingresada (${tallaSanitized} cm) está fuera del rango habitual (100–230 cm).\n¿Seguro que es correcta (en centímetros y no en metros ni un error de tipeo)?`
+      )
+      if (!ok) return
+    }
+
     setSaving(true)
     try {
-      const payload = {
-        anamnesis_id: anamnesisId,
-        tenant_id:    tenantId,
-        fecha_medicion:         form.fechaMedicion,
-        peso_kg:                n(form.masa)          || null,
-        talla_cm:               n(form.talla)         || null,
-        pliegue_tricipital_mm:  n(form.pTriceps)      || null,
-        pliegue_bicipital_mm:   n(form.pBiceps)       || null,
-        pliegue_subescapular_mm:n(form.pSubescapular) || null,
-        pliegue_suprailiaco_mm: n(form.pSupraespinal) || null,
-        circunferencia_cintura_cm: n(form.perCintura) || null,
-        circunferencia_cadera_cm:  n(form.perCaderas) || null,
-        circunferencia_brazo_cm:   n(form.perBrazoRel)|| null,
-        masa_muscular_kg: calc.masaMuscular > 0 ? +calc.masaMuscular.toFixed(2) : null,
-        masa_grasa_kg:    calc.masaAdiposa  > 0 ? +calc.masaAdiposa.toFixed(2)  : null,
-        masa_grasa_pct:   calc.pctGrasa     > 0 ? +calc.pctGrasa.toFixed(1)     : null,
-        masa_osea_kg:     calc.masaOsea     > 0 ? +calc.masaOsea.toFixed(2)     : null,
-        notas: form.notas || null
+      // Asegurar que exista anamnesis_id antes de guardar medidas
+      let anId = anamnesisId
+      if (!anId && pacienteId) {
+        const { data: existing } = await supabase
+          .from('anamnesis')
+          .select('id')
+          .eq('paciente_id', pacienteId)
+          .maybeSingle()
+        if (existing?.id) {
+          anId = existing.id
+        } else {
+          const { data: { user } } = await supabase.auth.getUser()
+          if (!user) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.')
+          const { data: created, error: createErr } = await supabase
+            .from('anamnesis')
+            .insert({ tenant_id: tenantId, paciente_id: pacienteId, nutricionista_id: user.id, status: 'activo' })
+            .select('id')
+            .single()
+          if (createErr) throw createErr
+          anId = created.id
+        }
+        onAnamnesisCreated?.(anId)
       }
-      
+      if (!anId) { alert('Falta el ID del expediente.'); return }
+
+      const payload = {
+        anamnesis_id:              anId,
+        tenant_id:                 tenantId,
+        fecha_medicion:            form.fechaMedicion || new Date().toISOString().split('T')[0],
+        peso_kg:                   pesoSanitized,
+        talla_cm:                  tallaSanitized,
+        pliegue_tricipital_mm:     sanitizeNum(form.pTriceps, 1),
+        pliegue_bicipital_mm:      sanitizeNum(form.pBiceps, 1),
+        pliegue_subescapular_mm:   sanitizeNum(form.pSubescapular, 1),
+        pliegue_suprailiaco_mm:    sanitizeNum(form.pSupraespinal, 1),
+        circunferencia_cintura_cm: sanitizeNum(form.perCintura, 1),
+        circunferencia_cadera_cm:  sanitizeNum(form.perCaderas, 1),
+        circunferencia_brazo_cm:   sanitizeNum(form.perBrazoRel, 1),
+        masa_muscular_kg:          sanitizeNum(calc.masaMuscular, 2),
+        masa_grasa_kg:             sanitizeNum(calc.masaAdiposa, 2),
+        masa_grasa_pct:            sanitizeNum(calc.pctGrasa, 1, { allowZero: true, min: 0, max: 100 }),
+        masa_osea_kg:              sanitizeNum(calc.masaOsea, 2),
+        notas:                     form.notas?.trim() || null
+      }
+
       if (form.id) payload.id = form.id // UPSERT en supabase si ya existía
 
       const { data, error } = await supabase.from('medidas_antropometricas').upsert(payload).select().single()
       if (error) throw error
-      
+
       const formGuardado = { ...form, id: data?.id || form.id }
       setForm(formGuardado) // Actualiza el form activo con el ID real
-      
+
       // PARTE 4: LÓGICA DE GUARDADO INTELIGENTE (HISTORIAL)
       setHistory(prev => {
         const newHist = [...prev]
@@ -534,7 +701,7 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
       })
 
       setSavedOk(true)
-      onGuardado?.()
+      onGuardado?.(data)
       setTimeout(() => setSavedOk(false), 3000)
     } catch (err) {
       alert('Error al guardar: ' + err.message)
@@ -571,9 +738,14 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
               const idx = parseInt(e.target.value, 10)
               setActiveIndex(idx)
               if (idx === -1) {
-                setForm({ ...FORM_DEFAULT, fechaMedicion: new Date().toISOString().split('T')[0] })
+                setForm(buildInitialForm())
               } else {
-                setForm(history[idx])
+                const ev = history[idx]
+                setForm({
+                  ...ev,
+                  edad: toValidEdad(pacienteEdad) || ev.edad || '',
+                  sexo: toIsakSexo(pacienteSexo) || toIsakSexo(ev.sexo) || '',
+                })
               }
             }}
             className="w-full sm:w-64 px-3 py-2 bg-white border border-slate-300 shadow-sm rounded-lg text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-teal-500/20"
@@ -600,7 +772,7 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
           <button
             onClick={() => {
               setActiveIndex(-1)
-              setForm({ ...FORM_DEFAULT, fechaMedicion: new Date().toISOString().split('T')[0] })
+              setForm(buildInitialForm())
             }}
             className="flex-1 sm:flex-none px-4 py-2 bg-white text-slate-700 border border-slate-300 font-bold rounded-lg text-sm transition-colors hover:bg-slate-50 whitespace-nowrap shadow-sm"
           >
@@ -632,10 +804,10 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
               <Field label="Edad (años)"         name="edad"         value={form.edad}         onChange={handleChange} />
               <div className="flex flex-col">
                 <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide mb-1.5">Sexo</label>
-                <select name="sexo" value={form.sexo} onChange={handleChange} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all">
+                <select name="sexo" value={toIsakSexo(form.sexo)} onChange={handleChange} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all">
                   <option value="">Seleccione</option>
-                  <option value="M">Masculino</option>
-                  <option value="F">Femenino</option>
+                  <option value="masculino">Masculino</option>
+                  <option value="femenino">Femenino</option>
                 </select>
               </div>
             </div>
@@ -645,6 +817,19 @@ export default function AntropometriaISAK({ anamnesisId, pacienteSexo, tenantId,
               <Field label="Talla sentado (cm)"  name="tallaSentado" value={form.tallaSentado} onChange={handleChange} />
               <Field label="Envergadura (cm)"    name="envergadura"  value={form.envergadura}  onChange={handleChange} />
             </div>
+            {tallaFueraDeRango && (
+              <div className="mt-3 p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <span>
+                  Talla fuera de rango esperado (<b>100–230 cm</b>).{' '}
+                  {tallaNum > 0 && tallaNum < 3
+                    ? `Ingresaste ${tallaNum}; recuerda usar centímetros (ej. ${Math.round(tallaNum * 100)} cm).`
+                    : tallaNum < 100
+                      ? `Verifica que no falte un dígito (ej. 1${Math.round(tallaNum)} cm).`
+                      : 'Verifica que no hayas ingresado milímetros o un dígito extra.'}
+                </span>
+              </div>
+            )}
             {n(form.talla) === 0 && (
               <p className="text-[11px] text-amber-600 mt-3 flex items-center gap-1">
                 <Info className="w-3 h-3" /> Ingresa la talla para activar las Puntuaciones Z Phantom.
