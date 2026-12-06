@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { 
   ArrowLeft, CalendarPlus, User, Phone, Mail, Activity, Scale, Calendar, Target, FileEdit, Save, Plus, ChevronDown, ChevronUp, X, Check
@@ -41,8 +41,35 @@ export default function ExpedientePaciente() {
   const [historialConsultas, setHistorialConsultas] = useState([])
   const [showExportModal, setShowExportModal] = useState(false)
   const [printConfig, setPrintConfig] = useState(null)
+  const [listaDietocalculos, setListaDietocalculos] = useState([])
+  const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
+  const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
 
   const dossierRef = useRef(null)
+
+  const fetchDietocalculosPaciente = useCallback(async () => {
+    if (!id) return
+    setLoadingDietocalculos(true)
+    try {
+      const { data, error } = await supabase
+        .from('dietocalculos_smae')
+        .select('*')
+        .eq('paciente_id', id)
+        .order('fecha_creacion', { ascending: false })
+      if (!error) {
+        setListaDietocalculos(data || [])
+      }
+    } catch (e) {
+      console.warn('No se pudieron cargar dietocálculos SMAE:', e)
+    } finally {
+      setLoadingDietocalculos(false)
+    }
+  }, [id])
+
+  const handleAbrirExportModal = () => {
+    setShowExportModal(true)
+    fetchDietocalculosPaciente()
+  }
 
   const handlePrintAction = useReactToPrint({
     contentRef: dossierRef,
@@ -50,6 +77,10 @@ export default function ExpedientePaciente() {
   })
 
   const handleGenerarPDF = (configuracion) => {
+    const selectedDieto = configuracion?.dietocalculoSeleccionado
+      || listaDietocalculos.find(d => d.id === configuracion?.dietocalculoId)
+      || null
+    setDietocalculoParaDossier(configuracion?.incluirDietocalculo ? selectedDieto : null)
     setPrintConfig(configuracion) // 1. Actualiza los datos del componente oculto
     setShowExportModal(false)     // 2. Cierra el modal visual
     
@@ -221,8 +252,11 @@ export default function ExpedientePaciente() {
         setLoading(false)
       }
     }
-    if (id) fetchPaciente()
-  }, [id])
+    if (id) {
+      fetchPaciente()
+      fetchDietocalculosPaciente()
+    }
+  }, [id, fetchDietocalculosPaciente])
 
   const tabs = [
     { id: 'resumen',    label: 'Resumen'          },
@@ -334,7 +368,7 @@ export default function ExpedientePaciente() {
         </div>
         <div className="relative z-10 w-full sm:w-auto flex flex-wrap items-center gap-3">
           <button 
-            onClick={() => setShowExportModal(true)}
+            onClick={handleAbrirExportModal}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold text-sm shadow-sm shadow-teal-200 transition-all cursor-pointer"
           >
             📄 Exportar Dossier
@@ -721,16 +755,23 @@ export default function ExpedientePaciente() {
           isOpen={showExportModal}
           onClose={() => setShowExportModal(false)}
           onExport={handleGenerarPDF}
-          pacienteNombre={paciente?.nombre_completo || paciente?.nombre}
+          pacienteNombre={
+            paciente?.nombre_completo ||
+            paciente?.nombre ||
+            `${paciente?.first_name || ''} ${paciente?.last_name || ''}`.trim()
+          }
+          listaDietocalculos={listaDietocalculos}
+          loadingDietocalculos={loadingDietocalculos}
         />
       )}
 
-      {/* ── Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para que Recharts calcule dimensiones) ── */}
+      {/* ── Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para Recharts calcula dimensiones) ── */}
       {paciente && (
         <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}
+            dietocalculo={dietocalculoParaDossier}
             datos={datosTotalesDelPaciente}
             data={datosTotalesDelPaciente}
           />

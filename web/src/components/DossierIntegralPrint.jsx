@@ -1,13 +1,23 @@
 import React, { forwardRef } from 'react'
 import {
   FileText, Utensils, Ruler, Dumbbell, Activity, Flame, Beef, Droplets, Wheat,
-  TrendingUp, Calendar, User, Compass, Bookmark
+  TrendingUp, Calendar, User, Compass, Bookmark, Calculator
 } from 'lucide-react'
 import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line
 } from 'recharts'
 import { generoLabel } from '../lib/genero'
+import {
+  SMAE_GRUPOS,
+  TIEMPOS_COMIDA,
+  ACTIVITY_FACTORS,
+  calcularMetasDietosintetico,
+  calcularTotalesEquivalentes,
+  calcularAdecuacion,
+  round1,
+  safeNum,
+} from './dietocalculo/smaeData'
 
 const printStyles = `
   @media print {
@@ -58,12 +68,26 @@ const MEAL_META = {
   merienda_noche: { label: 'Merienda Nocturna', icon: '🥛', color: 'border-purple-300 bg-purple-50/50 text-purple-900' },
 }
 
-const DossierIntegralPrint = forwardRef(({ data, datos, config }, ref) => {
+const SMAE_FORMULA_LABELS = {
+  mifflin: 'Mifflin-St Jeor',
+  harris:  'Harris-Benedict',
+  manual:  'Ingreso Manual',
+}
+
+function getSmaeAdecColorClass(estado) {
+  if (estado === 'verde')    return 'text-emerald-700 bg-emerald-50 border-emerald-200'
+  if (estado === 'amarillo') return 'text-amber-700 bg-amber-50 border-amber-200'
+  if (estado === 'rojo')     return 'text-rose-700 bg-rose-50 border-rose-200'
+  return 'text-slate-600 bg-slate-50 border-slate-200'
+}
+
+const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, ref) => {
   const patientData = data || datos || {}
   const activeConfig = config || {
     datosGenerales: true,
     graficaCompCorp: true,
     planNutricional: true,
+    incluirDietocalculo: false,
     graficaProgreso: true,
     tablasISAK: false,
     somatocarta: false,
@@ -72,6 +96,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config }, ref) => {
     antropometria: true,
     indices: false,
   }
+  const selectedDietocalculo = dietocalculo || activeConfig?.dietocalculoSeleccionado || patientData?.dietocalculo || null
+  const showDietocalculo = Boolean(activeConfig?.incluirDietocalculo && selectedDietocalculo)
 
   // Helper formateo
   const fmt = (val, dec = 1) => (val != null && !isNaN(val) ? Number(val).toFixed(dec).replace('.', ',') : '--')
@@ -508,6 +534,343 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config }, ref) => {
             </div>
           </section>
         )}
+
+        {/* ===================================================================
+            SECCIÓN SMAE: PLAN DE DIETOCÁLCULO Y EQUIVALENTES (OPCIONAL)
+            =================================================================== */}
+        {showDietocalculo && (() => {
+          const snap = selectedDietocalculo?.datos_paciente_snapshot || {}
+          const diet = selectedDietocalculo?.dietosintetico || {}
+          const eqRaw = selectedDietocalculo?.equivalentes || {}
+          const eqValues = (eqRaw?.valores && typeof eqRaw.valores === 'object') ? eqRaw.valores : (eqRaw || {})
+          const distRaw = selectedDietocalculo?.distribucion || {}
+          const activeMeals = (Array.isArray(distRaw?.activeMeals) && distRaw.activeMeals.length > 0)
+            ? distRaw.activeMeals
+            : TIEMPOS_COMIDA.filter(t => t.defaultActive).map(t => t.key)
+          const matriz = (distRaw?.matriz && typeof distRaw.matriz === 'object')
+            ? distRaw.matriz
+            : (distRaw?.activeMeals ? {} : (distRaw || {}))
+
+          const pesoSnap = safeNum(snap?.peso, safeNum(peso, 0))
+          const fallbackPcts = {
+            hco: safeNum(diet?.macroPcts?.hco, safeNum(diet?.metas?.hco?.pct, 50)),
+            lip: safeNum(diet?.macroPcts?.lip, safeNum(diet?.metas?.lip?.pct, 25)),
+            pro: safeNum(diet?.macroPcts?.pro, safeNum(diet?.metas?.pro?.pct, 25)),
+          }
+          const kcalMetaVal = safeNum(diet?.kcalMeta ?? diet?.metas?.kcal, 2000)
+          const computedMetas = calcularMetasDietosintetico(kcalMetaVal, fallbackPcts, pesoSnap)
+          const smaeMetas = {
+            kcal: safeNum(diet?.metas?.kcal, computedMetas.kcal),
+            totalPct: safeNum(diet?.metas?.totalPct, computedMetas.totalPct),
+            hco: diet?.metas?.hco || computedMetas.hco,
+            lip: diet?.metas?.lip || computedMetas.lip,
+            pro: diet?.metas?.pro || computedMetas.pro,
+          }
+
+          const totalesEq = calcularTotalesEquivalentes(eqValues)
+          const gruposActivos = SMAE_GRUPOS.filter(g => safeNum(eqValues?.[g.id], 0) > 0)
+          const tiemposActivos = TIEMPOS_COMIDA.filter(t => activeMeals.includes(t.key))
+
+          const adecKcal = calcularAdecuacion(totalesEq.kcal, smaeMetas.kcal)
+          const adecPro  = calcularAdecuacion(totalesEq.pro,  smaeMetas?.pro?.g)
+          const adecLip  = calcularAdecuacion(totalesEq.lip,  smaeMetas?.lip?.g)
+          const adecHco  = calcularAdecuacion(totalesEq.hco,  smaeMetas?.hco?.g)
+
+          const formulaCode = diet?.formula || snap?.formula || 'mifflin'
+          const formulaNombre = SMAE_FORMULA_LABELS[formulaCode] || 'Mifflin-St Jeor'
+          const factorActVal = safeNum(snap?.factorActividad, 1.55)
+          const factorAct = ACTIVITY_FACTORS.find(a => Math.abs(a.value - factorActVal) < 0.01)
+
+          const modoAjuste = diet?.modoAjuste || snap?.modoAjuste || 'porcentaje'
+          let ajusteTexto = 'Mantenimiento (0%)'
+          if (formulaCode === 'manual') {
+            ajusteTexto = 'Meta definida manualmente'
+          } else if (modoAjuste === 'kcal') {
+            const k = safeNum(diet?.ajusteKcal ?? snap?.ajusteKcal, 0)
+            ajusteTexto = k === 0 ? 'Sin ajuste (0 kcal)' : `${k > 0 ? '+' : ''}${k} kcal`
+          } else {
+            const p = safeNum(diet?.ajustePct ?? snap?.ajustePct, 0)
+            ajusteTexto = p === 0 ? 'Mantenimiento (0%)' : `${p > 0 ? '+' : ''}${p}%`
+          }
+
+          const fechaDieto = selectedDietocalculo?.fecha_creacion
+            ? new Date(selectedDietocalculo.fecha_creacion).toLocaleDateString('es-ES', {
+                day: '2-digit',
+                month: 'long',
+                year: 'numeric',
+              })
+            : fecha
+
+          const totalesPorTiempo = Object.fromEntries(
+            tiemposActivos.map(t => {
+              const sum = gruposActivos.reduce(
+                (acc, g) => {
+                  const val = safeNum(matriz?.[g.id]?.[t.key], 0)
+                  return {
+                    eq:   round1(acc.eq + val),
+                    kcal: round1(acc.kcal + val * g.kcal),
+                    pro:  round1(acc.pro  + val * g.pro),
+                    lip:  round1(acc.lip  + val * g.lip),
+                    hco:  round1(acc.hco  + val * g.hco),
+                  }
+                },
+                { eq: 0, kcal: 0, pro: 0, lip: 0, hco: 0 }
+              )
+              return [t.key, sum]
+            })
+          )
+          const totalKcalDia = Object.values(totalesPorTiempo).reduce((s, t) => s + t.kcal, 0)
+
+          return (
+            <section className="page-break print:break-before-page border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300 space-y-5 w-full">
+              {/* Cabecera de la sección SMAE */}
+              <div className="no-break flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div className="flex items-start gap-2.5">
+                  <Calculator className="w-5 h-5 text-teal-600 mt-0.5 shrink-0" />
+                  <div>
+                    <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
+                      Plan de Dietocálculo y Equivalentes (SMAE)
+                    </h2>
+                    <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
+                      Control: <span className="text-teal-700 font-bold">{selectedDietocalculo?.nombre || 'Control SMAE'}</span>
+                      {' · '}Fecha: {fechaDieto}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold text-slate-700">
+                    Fórmula: <strong className="text-slate-900">{formulaNombre}</strong>
+                  </span>
+                  {formulaCode !== 'manual' && factorAct && (
+                    <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold text-slate-700">
+                      Actividad: <strong className="text-slate-900">{factorAct.label} ({factorAct.value})</strong>
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 font-semibold">
+                    Ajuste: <strong>{ajusteTexto}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* 1. Cuadro Dietosintético */}
+              <div className="no-break break-inside-avoid space-y-2">
+                <h3 className="text-[11px] font-black uppercase tracking-wider text-slate-800">
+                  Cuadro Dietosintético ({safeNum(smaeMetas?.kcal, 0)} kcal/día)
+                </h3>
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                        <th className="py-2 px-3 text-left">Macronutrimento / Energía</th>
+                        <th className="py-2 px-3 text-center">% Distribución</th>
+                        <th className="py-2 px-3 text-right">Kilocalorías Meta</th>
+                        <th className="py-2 px-3 text-right">Gramos Meta</th>
+                        <th className="py-2 px-3 text-right">g / kg peso</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr>
+                        <td className="py-2 px-3 font-bold text-teal-800">Hidratos de Carbono (HCO)</td>
+                        <td className="py-2 px-3 text-center font-bold text-slate-800">{safeNum(smaeMetas?.hco?.pct, 0)}%</td>
+                        <td className="py-2 px-3 text-right text-slate-700">{safeNum(smaeMetas?.hco?.kcal, 0)} kcal</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{safeNum(smaeMetas?.hco?.g, 0)} g</td>
+                        <td className="py-2 px-3 text-right text-slate-500">
+                          {smaeMetas?.hco?.gKg != null ? `${smaeMetas.hco.gKg} g/kg` : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-bold text-amber-700">Lípidos (LIP)</td>
+                        <td className="py-2 px-3 text-center font-bold text-slate-800">{safeNum(smaeMetas?.lip?.pct, 0)}%</td>
+                        <td className="py-2 px-3 text-right text-slate-700">{safeNum(smaeMetas?.lip?.kcal, 0)} kcal</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{safeNum(smaeMetas?.lip?.g, 0)} g</td>
+                        <td className="py-2 px-3 text-right text-slate-500">
+                          {smaeMetas?.lip?.gKg != null ? `${smaeMetas.lip.gKg} g/kg` : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-bold text-rose-700">Proteínas (PRO)</td>
+                        <td className="py-2 px-3 text-center font-bold text-slate-800">{safeNum(smaeMetas?.pro?.pct, 0)}%</td>
+                        <td className="py-2 px-3 text-right text-slate-700">{safeNum(smaeMetas?.pro?.kcal, 0)} kcal</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{safeNum(smaeMetas?.pro?.g, 0)} g</td>
+                        <td className="py-2 px-3 text-right text-slate-500">
+                          {smaeMetas?.pro?.gKg != null ? `${smaeMetas.pro.gKg} g/kg` : '—'}
+                        </td>
+                      </tr>
+                      <tr className="bg-teal-50/60 border-t border-teal-200 font-black text-slate-900">
+                        <td className="py-2 px-3">Total Meta Diaria</td>
+                        <td className="py-2 px-3 text-center">{safeNum(smaeMetas?.totalPct, 100)}%</td>
+                        <td className="py-2 px-3 text-right text-teal-800">{safeNum(smaeMetas?.kcal, 0)} kcal</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 2. Cuadro de Equivalentes (SMAE) */}
+              <div className="no-break break-inside-avoid space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-black uppercase tracking-wider text-slate-800">
+                    Cuadro de Equivalentes (SMAE)
+                  </h3>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    {gruposActivos.length} grupo(s) · {safeNum(totalesEq?.eq, 0)} equivalentes totales
+                  </span>
+                </div>
+                {gruposActivos.length === 0 ? (
+                  <div className="p-4 border border-dashed border-slate-200 rounded-xl text-center text-slate-400 italic text-xs">
+                    No se asignaron equivalentes en este control SMAE.
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                          <th className="py-2 px-3 text-left">Grupo de Alimentos</th>
+                          <th className="py-2 px-2.5 text-center">Eq</th>
+                          <th className="py-2 px-2.5 text-right">Kcal</th>
+                          <th className="py-2 px-2.5 text-right">PRO (g)</th>
+                          <th className="py-2 px-2.5 text-right">LIP (g)</th>
+                          <th className="py-2 px-3 text-right">HCO (g)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {gruposActivos.map(g => {
+                          const eq = safeNum(eqValues?.[g.id], 0)
+                          return (
+                            <tr key={g.id}>
+                              <td className="py-1.5 px-3">
+                                <span className="font-bold text-slate-800">{g.nombre}</span>
+                                {g.subtitulo && (
+                                  <span className="text-[10px] text-slate-400 ml-1.5">({g.subtitulo})</span>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-center font-black text-teal-700">{eq}</td>
+                              <td className="py-1.5 px-2.5 text-right text-slate-700">{round1(eq * g.kcal)}</td>
+                              <td className="py-1.5 px-2.5 text-right text-slate-700">{round1(eq * g.pro)}</td>
+                              <td className="py-1.5 px-2.5 text-right text-slate-700">{round1(eq * g.lip)}</td>
+                              <td className="py-1.5 px-3 text-right text-slate-700">{round1(eq * g.hco)}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-100 border-t border-slate-300 font-black text-slate-900">
+                          <td className="py-2 px-3">Total Calculado</td>
+                          <td className="py-2 px-2.5 text-center text-teal-800">{safeNum(totalesEq?.eq, 0)}</td>
+                          <td className="py-2 px-2.5 text-right">{safeNum(totalesEq?.kcal, 0)} kcal</td>
+                          <td className="py-2 px-2.5 text-right">{safeNum(totalesEq?.pro, 0)} g</td>
+                          <td className="py-2 px-2.5 text-right">{safeNum(totalesEq?.lip, 0)} g</td>
+                          <td className="py-2 px-3 text-right">{safeNum(totalesEq?.hco, 0)} g</td>
+                        </tr>
+                        <tr className="bg-white border-t border-slate-200 font-bold">
+                          <td className="py-2 px-3 text-slate-600">% Adecuación vs Meta</td>
+                          <td className="py-2 px-2.5 text-center text-slate-400">—</td>
+                          <td className="py-2 px-2.5 text-right">
+                            <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-extrabold ${getSmaeAdecColorClass(adecKcal.estado)}`}>
+                              {adecKcal.pct}%
+                            </span>
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-extrabold ${getSmaeAdecColorClass(adecPro.estado)}`}>
+                              {adecPro.pct}%
+                            </span>
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-extrabold ${getSmaeAdecColorClass(adecLip.estado)}`}>
+                              {adecLip.pct}%
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-extrabold ${getSmaeAdecColorClass(adecHco.estado)}`}>
+                              {adecHco.pct}%
+                            </span>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Matriz de Distribución por Tiempos de Comida */}
+              {gruposActivos.length > 0 && tiemposActivos.length > 0 && (
+                <div className="no-break break-inside-avoid space-y-2">
+                  <h3 className="text-[11px] font-black uppercase tracking-wider text-slate-800">
+                    Distribución por Tiempos de Comida
+                  </h3>
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                          <th className="py-2 px-3 text-left">Grupo</th>
+                          <th className="py-2 px-2 text-center bg-teal-50/70 text-teal-800">Total Eq</th>
+                          {tiemposActivos.map(t => (
+                            <th key={t.key} className="py-2 px-2 text-center">{t.label}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {gruposActivos.map(g => (
+                          <tr key={g.id}>
+                            <td className="py-1.5 px-3 font-bold text-slate-800">{g.nombre}</td>
+                            <td className="py-1.5 px-2 text-center font-black text-teal-700 bg-teal-50/40">
+                              {safeNum(eqValues?.[g.id], 0)}
+                            </td>
+                            {tiemposActivos.map(t => {
+                              const val = safeNum(matriz?.[g.id]?.[t.key], 0)
+                              return (
+                                <td key={t.key} className="py-1.5 px-2 text-center font-semibold">
+                                  {val > 0 ? val : <span className="text-slate-300">—</span>}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-100 border-t border-slate-300 font-black text-slate-900">
+                          <td className="py-1.5 px-3">Kcal por tiempo</td>
+                          <td className="py-1.5 px-2 text-center text-teal-800">{round1(totalKcalDia)}</td>
+                          {tiemposActivos.map(t => (
+                            <td key={t.key} className="py-1.5 px-2 text-center">
+                              {totalesPorTiempo[t.key].kcal}
+                            </td>
+                          ))}
+                        </tr>
+                        <tr className="bg-slate-50 border-t border-slate-200 text-[10px] font-semibold text-slate-700">
+                          <td className="py-1.5 px-3">PRO / LIP / HCO (g)</td>
+                          <td className="py-1.5 px-2 text-center text-slate-500">—</td>
+                          {tiemposActivos.map(t => {
+                            const m = totalesPorTiempo[t.key]
+                            return (
+                              <td key={t.key} className="py-1.5 px-1.5 text-center whitespace-nowrap">
+                                {m.pro} / {m.lip} / {m.hco}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                        <tr className="bg-teal-50/60 border-t border-teal-200 text-[10px] font-extrabold text-teal-800">
+                          <td className="py-1.5 px-3">% Calórico del día</td>
+                          <td className="py-1.5 px-2 text-center">100%</td>
+                          {tiemposActivos.map(t => {
+                            const pct = totalKcalDia > 0 ? round1((totalesPorTiempo[t.key].kcal / totalKcalDia) * 100) : 0
+                            return (
+                              <td key={t.key} className="py-1.5 px-2 text-center">
+                                {pct}%
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
+          )
+        })()}
 
         {/* ===================================================================
             SECCIÓN 4: GRÁFICA DE PROGRESO HISTÓRICO (RECHARTS FIJO)

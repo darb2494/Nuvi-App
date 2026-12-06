@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import {
   Loader2, ClipboardList, Flame, Beef, Droplets, Wheat, Sprout, X, Calendar,
@@ -379,8 +379,30 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
   const [planParaExportar, setPlanParaExportar] = useState(null)
   const [showExportModal, setShowExportModal]   = useState(false)
   const [printConfig, setPrintConfig]           = useState(null)
+  const [listaDietocalculos, setListaDietocalculos] = useState([])
+  const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
+  const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
 
   const dossierRef = useRef(null)
+
+  const fetchDietocalculosPaciente = useCallback(async () => {
+    if (!pacienteId) return
+    setLoadingDietocalculos(true)
+    try {
+      const { data, error } = await supabase
+        .from('dietocalculos_smae')
+        .select('*')
+        .eq('paciente_id', pacienteId)
+        .order('fecha_creacion', { ascending: false })
+      if (!error) {
+        setListaDietocalculos(data || [])
+      }
+    } catch (e) {
+      console.warn('No se pudieron cargar dietocálculos SMAE:', e)
+    } finally {
+      setLoadingDietocalculos(false)
+    }
+  }, [pacienteId])
 
   const handlePrintAction = useReactToPrint({
     contentRef: dossierRef,
@@ -390,9 +412,14 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
   const handleAbrirExport = (plan) => {
     setPlanParaExportar(plan)
     setShowExportModal(true)
+    fetchDietocalculosPaciente()
   }
 
   const handleGenerarPDF = (configuracion) => {
+    const selectedDieto = configuracion?.dietocalculoSeleccionado
+      || listaDietocalculos.find(d => d.id === configuracion?.dietocalculoId)
+      || null
+    setDietocalculoParaDossier(configuracion?.incluirDietocalculo ? selectedDieto : null)
     setPrintConfig(configuracion)
     setShowExportModal(false)
     setTimeout(() => {
@@ -626,6 +653,8 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
           }}
           onExport={handleGenerarPDF}
           pacienteNombre={pacienteNombre}
+          listaDietocalculos={listaDietocalculos}
+          loadingDietocalculos={loadingDietocalculos}
         />
       )}
 
@@ -635,6 +664,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}
+            dietocalculo={dietocalculoParaDossier}
             datos={datosParaImprimir}
             data={datosParaImprimir}
           />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { TrendingDown, TrendingUp, Activity, Scale, Dumbbell, User, Info, Printer, X, FileText } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from './DossierIntegralPrint'
@@ -30,6 +30,9 @@ export default function HistorialEvolucion({ pacienteId }) {
     antropometria: true,
     indices: false
   })
+  const [listaDietocalculos, setListaDietocalculos] = useState([])
+  const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
+  const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
   
   const printRef = useRef(null)
   const handlePrint = useReactToPrint({
@@ -38,7 +41,30 @@ export default function HistorialEvolucion({ pacienteId }) {
     onAfterPrint: () => setShowExportModal(false)
   })
 
+  const fetchDietocalculosPaciente = useCallback(async () => {
+    if (!pacienteId) return
+    setLoadingDietocalculos(true)
+    try {
+      const { data, error } = await supabase
+        .from('dietocalculos_smae')
+        .select('*')
+        .eq('paciente_id', pacienteId)
+        .order('fecha_creacion', { ascending: false })
+      if (!error) {
+        setListaDietocalculos(data || [])
+      }
+    } catch (e) {
+      console.warn('No se pudieron cargar dietocálculos SMAE:', e)
+    } finally {
+      setLoadingDietocalculos(false)
+    }
+  }, [pacienteId])
+
   const handleGenerarPDF = (configuracion) => {
+    const selectedDieto = configuracion?.dietocalculoSeleccionado
+      || listaDietocalculos.find(d => d.id === configuracion?.dietocalculoId)
+      || null
+    setDietocalculoParaDossier(configuracion?.incluirDietocalculo ? selectedDieto : null)
     setPrintConfig(configuracion)
     setShowExportModal(false)
     setTimeout(() => {
@@ -49,6 +75,7 @@ export default function HistorialEvolucion({ pacienteId }) {
   const openPrintModal = (registro) => {
     setPrintData(registro)
     setShowExportModal(true)
+    fetchDietocalculosPaciente()
   }
 
   useEffect(() => {
@@ -375,13 +402,21 @@ export default function HistorialEvolucion({ pacienteId }) {
           isOpen={showExportModal}
           onClose={() => setShowExportModal(false)}
           onExport={handleGenerarPDF}
+          listaDietocalculos={listaDietocalculos}
+          loadingDietocalculos={loadingDietocalculos}
         />
       )}
 
       {/* PLANTILLA MAESTRA OCULTA PARA IMPRESIÓN (Off-Screen absoluto para Recharts) */}
       {printData && (
         <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
-          <DossierIntegralPrint ref={printRef} data={printData} datos={printData} config={printConfig} />
+          <DossierIntegralPrint
+            ref={printRef}
+            data={printData}
+            datos={printData}
+            config={printConfig}
+            dietocalculo={dietocalculoParaDossier}
+          />
         </div>
       )}
 
