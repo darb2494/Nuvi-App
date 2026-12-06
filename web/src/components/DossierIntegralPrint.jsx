@@ -1,13 +1,20 @@
 import React, { forwardRef } from 'react'
 import {
-  FileText, Utensils, Ruler, Dumbbell, Activity, Flame, Beef, Droplets, Wheat,
-  TrendingUp, Calendar, User, Compass, Bookmark, Calculator
+  Utensils, Ruler, Dumbbell, TrendingUp, User, Compass, Calculator,
+  Phone, AtSign, Globe, Mail
 } from 'lucide-react'
 import {
-  BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Legend,
   LineChart, Line
 } from 'recharts'
 import { generoLabel } from '../lib/genero'
+import {
+  DEFAULT_THEME_CONFIG,
+  loadPdfThemePrefs,
+  normalizeHexColor,
+  hexToRgba,
+  buildAcreditacionLinea,
+} from '../lib/pdfBranding'
 import {
   SMAE_GRUPOS,
   TIEMPOS_COMIDA,
@@ -81,7 +88,7 @@ function getSmaeAdecColorClass(estado) {
   return 'text-slate-600 bg-slate-50 border-slate-200'
 }
 
-const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, ref) => {
+const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, perfilProfesional, themeConfig }, ref) => {
   const patientData = data || datos || {}
   const activeConfig = config || {
     datosGenerales: true,
@@ -96,6 +103,28 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
     antropometria: true,
     indices: false,
   }
+  const savedTheme = loadPdfThemePrefs()
+  const rawTheme = themeConfig || activeConfig?.themeConfig || savedTheme || DEFAULT_THEME_CONFIG
+  const theme = {
+    colorPrimario:      normalizeHexColor(rawTheme?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
+    estiloEncabezado:   rawTheme?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
+    mostrarLogo:        typeof rawTheme?.mostrarLogo === 'boolean' ? rawTheme.mostrarLogo : DEFAULT_THEME_CONFIG.mostrarLogo,
+    posicionFirmaSello: ['todas', 'final', 'ocultar'].includes(rawTheme?.posicionFirmaSello)
+      ? rawTheme.posicionFirmaSello
+      : DEFAULT_THEME_CONFIG.posicionFirmaSello,
+    mostrarContacto:    rawTheme?.mostrarContacto !== false,
+  }
+  const primaryColor = theme.colorPrimario
+  const softBg = hexToRgba(primaryColor, 0.08)
+  const softBorder = hexToRgba(primaryColor, 0.28)
+  const isBanda = theme.estiloEncabezado === 'banda'
+
+  const perfil = perfilProfesional || activeConfig?.perfilProfesional || patientData?.perfilProfesional || null
+  const acreditacion = buildAcreditacionLinea(perfil)
+  const hasFirma = Boolean(perfil?.firma_url)
+  const hasSello = Boolean(perfil?.sello_url)
+  const nombreEspecialista = perfil?.nombre_completo || 'Especialista en Nutrición'
+
   const selectedDietocalculo = dietocalculo || activeConfig?.dietocalculoSeleccionado || patientData?.dietocalculo || null
   const showDietocalculo = Boolean(activeConfig?.incluirDietocalculo && selectedDietocalculo)
 
@@ -171,7 +200,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
 
   // Datos para gráfico de composición corporal (FIJO - NO RESPONSIVE CONTAINER)
   const dataComposicion = [
-    { name: 'Masa Muscular', valor: musculoKg, color: '#0d9488' },
+    { name: 'Masa Muscular', valor: musculoKg, color: primaryColor },
     { name: 'Masa Grasa', valor: grasaKg, color: '#f43f5e' },
     { name: 'Masa Residual/Ósea', valor: masaResidualKg, color: '#3b82f6' },
   ]
@@ -189,8 +218,16 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
     { fecha: 'Actual', peso: peso, porcentajeGrasa: grasaPct, masaMuscular: musculoKg },
   ]
 
+  const edadTexto = (patientData.edad != null && patientData.edad !== '' && patientData.edad !== '--')
+    ? `${patientData.edad} años`
+    : null
+
   return (
-    <div ref={ref} className="bg-white text-slate-900 w-full font-sans antialiased">
+    <div
+      ref={ref}
+      className="bg-white text-slate-900 w-full font-sans antialiased"
+      style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+    >
       <style>{printStyles}</style>
 
       {/* ── 1. ESTRUCTURA BASE DE TABLA (PRINT TABLE PATTERN) ─────────── */}
@@ -200,26 +237,66 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
         <thead className="w-full">
           <tr>
             <td className="w-full p-0 pb-4 border-none">
-              <div className="flex items-center justify-between pb-3 border-b-2 border-slate-900 bg-white">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-teal-600 text-white rounded-xl flex items-center justify-center font-black text-xl shadow-sm print:bg-teal-700">
-                    N
-                  </div>
-                  <div>
-                    <h1 className="text-lg font-black text-slate-900 leading-tight tracking-tight print:text-black">
-                      DOSSIER CLÍNICO & PLAN NUTRICIONAL
-                    </h1>
-                    <p className="text-[10px] text-teal-700 font-extrabold uppercase tracking-widest print:text-teal-900">
-                      Nuvi · Sistema Integral de Salud y Nutrición
-                    </p>
+              <div
+                className={`flex items-center justify-between gap-4 ${
+                  isBanda ? 'rounded-2xl px-5 py-3.5 text-white' : 'pb-3 bg-white'
+                }`}
+                style={
+                  isBanda
+                    ? { backgroundColor: primaryColor }
+                    : { borderBottomWidth: '2.5px', borderBottomStyle: 'solid', borderBottomColor: primaryColor }
+                }
+              >
+                {/* Izquierda: Logo + Nombre + Especialidad + Acreditación real */}
+                <div className="flex items-center gap-3 min-w-0">
+                  {theme.mostrarLogo && perfil?.avatar_url && (
+                    <img
+                      src={perfil.avatar_url}
+                      alt={nombreEspecialista}
+                      className="w-11 h-11 rounded-full object-cover shrink-0 border-2"
+                      style={{ borderColor: isBanda ? 'rgba(255,255,255,0.65)' : primaryColor }}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h2 className={`text-sm font-black leading-tight tracking-tight truncate ${
+                      isBanda ? 'text-white' : 'text-slate-900'
+                    }`}>
+                      {nombreEspecialista}
+                    </h2>
+                    {perfil?.especialidad && (
+                      <p
+                        className={`text-[11px] font-bold leading-snug truncate ${
+                          isBanda ? 'text-white/90' : ''
+                        }`}
+                        style={!isBanda ? { color: primaryColor } : undefined}
+                      >
+                        {perfil.especialidad}
+                      </p>
+                    )}
+                    {acreditacion && (
+                      <p className={`text-[10px] font-medium truncate mt-0.5 ${
+                        isBanda ? 'text-white/80' : 'text-slate-500'
+                      }`}>
+                        {acreditacion}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <div className="text-right">
-                  <p className="text-xs font-bold text-slate-800 print:text-black">
-                    Paciente: <span className="text-teal-700 font-black">{nombrePaciente}</span>
+
+                {/* Derecha: Título del documento + Datos del paciente */}
+                <div className="text-right shrink-0">
+                  <p className={`text-[10px] font-black uppercase tracking-wider ${
+                    isBanda ? 'text-white/90' : ''
+                  }`}
+                    style={!isBanda ? { color: primaryColor } : undefined}
+                  >
+                    Dossier Clínico &amp; Plan Nutricional
                   </p>
-                  <p className="text-[10px] text-slate-500 font-semibold print:text-gray-600">
-                    Fecha de Emisión: {fecha}
+                  <p className={`text-xs font-bold mt-0.5 ${isBanda ? 'text-white' : 'text-slate-900'}`}>
+                    Paciente: <span className="font-black">{nombrePaciente}</span>
+                  </p>
+                  <p className={`text-[10px] font-semibold ${isBanda ? 'text-white/80' : 'text-slate-500'}`}>
+                    {edadTexto ? `${edadTexto} · ` : ''}Fecha: {fecha}
                   </p>
                 </div>
               </div>
@@ -238,8 +315,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {(activeConfig.datosGenerales ?? activeConfig.basicos) && (
           <section className="no-break border border-slate-200 rounded-2xl p-6 bg-slate-50/40 print:border-slate-300 print:bg-white">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <User className="w-5 h-5 text-teal-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <User className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 1. Datos Generales & Resumen Biométrico
               </h2>
@@ -293,8 +370,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {activeConfig.graficaCompCorp && (
           <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <Dumbbell className="w-5 h-5 text-teal-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <Dumbbell className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 2. Composición Corporal (% Grasa vs Masa Muscular)
               </h2>
@@ -364,8 +441,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {(activeConfig.planNutricional ?? activeConfig.plan) && (
           <section className="page-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300 w-full">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <Utensils className="w-5 h-5 text-amber-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <Utensils className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 3. Plan Nutricional & Pauta Dietética
               </h2>
@@ -624,15 +701,15 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
           return (
             <section className="page-break print:break-before-page border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300 space-y-5 w-full">
               {/* Cabecera de la sección SMAE */}
-              <div className="no-break flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="no-break flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderBottomColor: softBorder }}>
                 <div className="flex items-start gap-2.5">
-                  <Calculator className="w-5 h-5 text-teal-600 mt-0.5 shrink-0" />
+                  <Calculator className="w-5 h-5 mt-0.5 shrink-0" style={{ color: primaryColor }} />
                   <div>
                     <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                       Plan de Dietocálculo y Equivalentes (SMAE)
                     </h2>
                     <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
-                      Control: <span className="text-teal-700 font-bold">{selectedDietocalculo?.nombre || 'Control SMAE'}</span>
+                      Control: <span className="font-bold" style={{ color: primaryColor }}>{selectedDietocalculo?.nombre || 'Control SMAE'}</span>
                       {' · '}Fecha: {fechaDieto}
                     </p>
                   </div>
@@ -646,7 +723,10 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
                       Actividad: <strong className="text-slate-900">{factorAct.label} ({factorAct.value})</strong>
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 font-semibold">
+                  <span
+                    className="px-2 py-0.5 rounded border font-semibold"
+                    style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+                  >
                     Ajuste: <strong>{ajusteTexto}</strong>
                   </span>
                 </div>
@@ -877,8 +957,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {activeConfig.graficaProgreso && (
           <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <TrendingUp className="w-5 h-5 text-teal-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <TrendingUp className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 4. Evolución y Progreso Histórico
               </h2>
@@ -899,7 +979,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
                   type="monotone"
                   dataKey="peso"
                   name="Peso Total (kg)"
-                  stroke="#0d9488"
+                  stroke={primaryColor}
                   strokeWidth={2.5}
                   dot={{ r: 4 }}
                   isAnimationActive={false}
@@ -955,8 +1035,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {(activeConfig.tablasISAK ?? activeConfig.antropometria) && (
           <section className="page-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <Ruler className="w-5 h-5 text-teal-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <Ruler className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 5. Cineantropometría ISAK Completa
               </h2>
@@ -1006,8 +1086,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
             =================================================================== */}
         {(activeConfig.somatocarta ?? activeConfig.indices) && (
           <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
-              <Compass className="w-5 h-5 text-indigo-600" />
+            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+              <Compass className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 6. Índices Clínicos Avanzados & Somatotipo
               </h2>
@@ -1035,6 +1115,51 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
           </section>
         )}
 
+        {/* ===================================================================
+            BLOQUE DE VALIDACIÓN FINAL (SI posicionFirmaSello === 'final')
+            =================================================================== */}
+        {theme.posicionFirmaSello === 'final' && (
+          <section
+            className="no-break break-inside-avoid border rounded-2xl p-6 bg-white mt-4"
+            style={{ borderColor: softBorder }}
+          >
+            <div className="flex flex-col items-center text-center space-y-3">
+              {(hasFirma || hasSello) && (
+                <div className="flex items-center justify-center gap-8 min-h-[80px]">
+                  {hasFirma && (
+                    <img
+                      src={perfil.firma_url}
+                      alt="Firma del especialista"
+                      className="h-20 max-w-[200px] object-contain mix-blend-multiply"
+                    />
+                  )}
+                  {hasSello && (
+                    <img
+                      src={perfil.sello_url}
+                      alt="Sello profesional"
+                      className="h-20 max-w-[160px] object-contain mix-blend-multiply"
+                    />
+                  )}
+                </div>
+              )}
+              <div
+                className="w-72 border-t-2 pt-2"
+                style={{ borderTopColor: primaryColor }}
+              >
+                <p className="text-xs font-black text-slate-900">{nombreEspecialista}</p>
+                {perfil?.especialidad && (
+                  <p className="text-[11px] font-bold" style={{ color: primaryColor }}>
+                    {perfil.especialidad}
+                  </p>
+                )}
+                {acreditacion && (
+                  <p className="text-[10px] text-slate-500 mt-0.5">{acreditacion}</p>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
               </div>
             </td>
           </tr>
@@ -1044,9 +1169,78 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo }, 
         <tfoot className="w-full">
           <tr>
             <td className="w-full p-0 pt-4 border-none">
-              <div className="flex items-center justify-between pt-2 border-t border-slate-300 text-[9px] text-slate-500 bg-white">
-                <span>Documento confidencial para uso exclusivo del paciente y su especialista.</span>
-                <span className="font-bold">Nuvi Nutrition Platform</span>
+              <div
+                className="pt-2.5 border-t bg-white space-y-2"
+                style={{ borderTopColor: softBorder }}
+              >
+                {/* Bloque compacto de Firma y Sello en todas las páginas */}
+                {theme.posicionFirmaSello === 'todas' && (hasFirma || hasSello || perfil?.nombre_completo) && (
+                  <div className="flex items-center justify-between gap-4 pb-1.5 border-b border-slate-100">
+                    <div className="flex items-center gap-3">
+                      {hasFirma && (
+                        <img
+                          src={perfil.firma_url}
+                          alt="Firma"
+                          className="max-h-12 max-w-[130px] object-contain mix-blend-multiply"
+                        />
+                      )}
+                      {hasSello && (
+                        <img
+                          src={perfil.sello_url}
+                          alt="Sello"
+                          className="max-h-12 max-w-[110px] object-contain mix-blend-multiply"
+                        />
+                      )}
+                    </div>
+                    <div className="text-right border-t border-slate-300 pt-1 min-w-[180px]">
+                      <p className="text-[10px] font-extrabold text-slate-800">{nombreEspecialista}</p>
+                      {(perfil?.especialidad || acreditacion) && (
+                        <p className="text-[9px] text-slate-500">
+                          {[perfil?.especialidad, acreditacion].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Fila de contacto real + nota confidencial */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[9px] text-slate-500">
+                  {theme.mostrarContacto && (
+                    perfil?.telefono_contacto || perfil?.instagram_url || perfil?.sitio_web_url || perfil?.email
+                  ) ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {perfil?.telefono_contacto && (
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                          {perfil.telefono_contacto}
+                        </span>
+                      )}
+                      {perfil?.instagram_url && (
+                        <span className="inline-flex items-center gap-1">
+                          <AtSign className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                          {perfil.instagram_url}
+                        </span>
+                      )}
+                      {perfil?.sitio_web_url && (
+                        <span className="inline-flex items-center gap-1">
+                          <Globe className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                          {perfil.sitio_web_url}
+                        </span>
+                      )}
+                      {perfil?.email && (
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                          {perfil.email}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span>Documento confidencial para uso exclusivo del paciente y su especialista.</span>
+                  )}
+                  <span className="font-bold" style={{ color: primaryColor }}>
+                    {perfil?.clinica || 'Informe Clínico de Nutrición'}
+                  </span>
+                </div>
               </div>
             </td>
           </tr>

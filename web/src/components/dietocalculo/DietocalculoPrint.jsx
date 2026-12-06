@@ -1,4 +1,5 @@
 import React from 'react'
+import { Phone, AtSign, Globe, Mail } from 'lucide-react'
 import {
   SMAE_GRUPOS,
   TIEMPOS_COMIDA,
@@ -7,6 +8,13 @@ import {
   round1,
   safeNum,
 } from './smaeData'
+import {
+  DEFAULT_THEME_CONFIG,
+  loadPdfThemePrefs,
+  normalizeHexColor,
+  hexToRgba,
+  buildAcreditacionLinea,
+} from '../../lib/pdfBranding'
 
 const FORMULA_LABELS = {
   mifflin: 'Mifflin-St Jeor',
@@ -33,9 +41,32 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
     pacienteNombre = '',
     controlNombre = '',
     fechaControlActivo = null,
+    perfilProfesional = null,
+    themeConfig = null,
   },
   ref
 ) {
+  const savedTheme = loadPdfThemePrefs()
+  const rawTheme = themeConfig || savedTheme || DEFAULT_THEME_CONFIG
+  const theme = {
+    colorPrimario:      normalizeHexColor(rawTheme?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
+    estiloEncabezado:   rawTheme?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
+    mostrarLogo:        typeof rawTheme?.mostrarLogo === 'boolean' ? rawTheme.mostrarLogo : DEFAULT_THEME_CONFIG.mostrarLogo,
+    posicionFirmaSello: ['todas', 'final', 'ocultar'].includes(rawTheme?.posicionFirmaSello)
+      ? rawTheme.posicionFirmaSello
+      : DEFAULT_THEME_CONFIG.posicionFirmaSello,
+    mostrarContacto:    rawTheme?.mostrarContacto !== false,
+  }
+  const primaryColor = theme.colorPrimario
+  const softBg = hexToRgba(primaryColor, 0.08)
+  const softBorder = hexToRgba(primaryColor, 0.28)
+  const isBanda = theme.estiloEncabezado === 'banda'
+
+  const perfil = perfilProfesional || null
+  const acreditacion = buildAcreditacionLinea(perfil)
+  const hasFirma = Boolean(perfil?.firma_url)
+  const hasSello = Boolean(perfil?.sello_url)
+  const nombreEspecialista = perfil?.nombre_completo || 'Especialista en Nutrición'
   const gruposActivos  = SMAE_GRUPOS.filter(g => safeNum(equivalentes?.[g.id], 0) > 0)
   const tiemposActivos = TIEMPOS_COMIDA.filter(t => activeMeals.includes(t.key))
 
@@ -91,35 +122,67 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
     <div
       ref={ref}
       className="bg-white text-slate-900 p-6 max-w-[210mm] mx-auto space-y-5 font-sans text-xs leading-normal"
+      style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
     >
-      {/* ── Encabezado Compacto ───────────────────────────────────────────── */}
-      <header className="flex items-start justify-between border-b-2 border-teal-600 pb-3.5 gap-4 break-inside-avoid">
-        <div>
-          <p className="text-[10px] font-extrabold uppercase tracking-widest text-teal-700">
-            Nuvi · Nutrición Clínica
-          </p>
-          <h1 className="text-lg font-black text-slate-900 tracking-tight mt-0.5">
-            Plan de Dietocálculo y Equivalentes (SMAE)
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1.5 text-[11px] text-slate-700">
-            {isExpedienteMode && pacienteNombre && (
-              <span>
-                <strong className="font-bold text-slate-900">Paciente:</strong> {pacienteNombre}
-              </span>
+      {/* ── Encabezado Compacto con Membrete Profesional ──────────────────── */}
+      <header
+        className={`flex items-start justify-between gap-4 break-inside-avoid ${
+          isBanda ? 'rounded-2xl px-5 py-4 text-white' : 'pb-3.5 bg-white'
+        }`}
+        style={
+          isBanda
+            ? { backgroundColor: primaryColor }
+            : { borderBottomWidth: '2.5px', borderBottomStyle: 'solid', borderBottomColor: primaryColor }
+        }
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          {theme.mostrarLogo && perfil?.avatar_url && (
+            <img
+              src={perfil.avatar_url}
+              alt={nombreEspecialista}
+              className="w-11 h-11 rounded-full object-cover shrink-0 border-2 mt-0.5"
+              style={{ borderColor: isBanda ? 'rgba(255,255,255,0.65)' : primaryColor }}
+            />
+          )}
+          <div className="min-w-0">
+            <p
+              className={`text-[10px] font-extrabold uppercase tracking-widest ${isBanda ? 'text-white/90' : ''}`}
+              style={!isBanda ? { color: primaryColor } : undefined}
+            >
+              {nombreEspecialista}
+              {perfil?.especialidad ? ` · ${perfil.especialidad}` : ''}
+            </p>
+            {acreditacion && (
+              <p className={`text-[10px] font-medium mt-0.5 ${isBanda ? 'text-white/80' : 'text-slate-500'}`}>
+                {acreditacion}
+              </p>
             )}
-            {controlNombre && (
-              <span>
-                <strong className="font-bold text-slate-900">Control:</strong> {controlNombre}
-              </span>
-            )}
-            {!isExpedienteMode && !controlNombre && (
-              <span className="text-slate-500">Reporte de Dietocálculo SMAE</span>
-            )}
+            <h1 className={`text-base sm:text-lg font-black tracking-tight mt-1 ${isBanda ? 'text-white' : 'text-slate-900'}`}>
+              Plan de Dietocálculo y Equivalentes (SMAE)
+            </h1>
+            <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px] ${isBanda ? 'text-white/90' : 'text-slate-700'}`}>
+              {isExpedienteMode && pacienteNombre && (
+                <span>
+                  <strong className={`font-bold ${isBanda ? 'text-white' : 'text-slate-900'}`}>Paciente:</strong> {pacienteNombre}
+                </span>
+              )}
+              {controlNombre && (
+                <span>
+                  <strong className={`font-bold ${isBanda ? 'text-white' : 'text-slate-900'}`}>Control:</strong> {controlNombre}
+                </span>
+              )}
+              {!isExpedienteMode && !controlNombre && (
+                <span className={isBanda ? 'text-white/75' : 'text-slate-500'}>Reporte de Dietocálculo SMAE</span>
+              )}
+            </div>
           </div>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-[11px] font-bold text-slate-800">{fechaTexto}</p>
-          <p className="text-[10px] font-semibold text-teal-700 mt-0.5">
+          <p className={`text-[11px] font-bold ${isBanda ? 'text-white' : 'text-slate-800'}`}>{fechaTexto}</p>
+          <p
+            className={`text-[10px] font-semibold mt-0.5 ${isBanda ? 'text-white/90' : ''}`}
+            style={!isBanda ? { color: primaryColor } : undefined}
+          >
             Meta: {safeNum(metas?.kcal, 0)} kcal/día
           </p>
         </div>
@@ -140,7 +203,10 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
                 Actividad: <strong className="text-slate-800">{factorAct.label} ({factorAct.value})</strong>
               </span>
             )}
-            <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 font-semibold">
+            <span
+              className="px-2 py-0.5 rounded border font-semibold"
+              style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+            >
               Ajuste: <strong>{ajusteTexto}</strong>
             </span>
           </div>
@@ -359,10 +425,81 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
         </section>
       )}
 
-      {/* ── Pie compacto ──────────────────────────────────────────────────── */}
-      <footer className="pt-2 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-400 break-inside-avoid">
-        <span>Generado con Nuvi · Sistema Mexicano de Alimentos Equivalentes (SMAE)</span>
-        <span>Rango óptimo de adecuación clínica: 95% – 105%</span>
+      {/* ── Validación Oficial y Pie de Contacto ──────────────────────────── */}
+      {theme.posicionFirmaSello !== 'ocultar' && (hasFirma || hasSello || perfil?.nombre_completo) && (
+        <section
+          className="pt-4 border-t break-inside-avoid flex flex-col items-center text-center space-y-2.5"
+          style={{ borderTopColor: softBorder }}
+        >
+          {(hasFirma || hasSello) && (
+            <div className="flex items-center justify-center gap-8">
+              {hasFirma && (
+                <img
+                  src={perfil.firma_url}
+                  alt="Firma del especialista"
+                  className={`${theme.posicionFirmaSello === 'final' ? 'h-20 max-w-[200px]' : 'max-h-14 max-w-[150px]'} object-contain mix-blend-multiply`}
+                />
+              )}
+              {hasSello && (
+                <img
+                  src={perfil.sello_url}
+                  alt="Sello profesional"
+                  className={`${theme.posicionFirmaSello === 'final' ? 'h-20 max-w-[160px]' : 'max-h-14 max-w-[130px]'} object-contain mix-blend-multiply`}
+                />
+              )}
+            </div>
+          )}
+          <div className="w-64 border-t pt-1.5" style={{ borderTopColor: primaryColor }}>
+            <p className="text-[11px] font-black text-slate-900">{nombreEspecialista}</p>
+            {perfil?.especialidad && (
+              <p className="text-[10px] font-bold" style={{ color: primaryColor }}>
+                {perfil.especialidad}
+              </p>
+            )}
+            {acreditacion && (
+              <p className="text-[9px] text-slate-500 mt-0.5">{acreditacion}</p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ── Pie compacto con datos de contacto reales ─────────────────────── */}
+      <footer className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[9px] text-slate-500 break-inside-avoid">
+        {theme.mostrarContacto && (
+          perfil?.telefono_contacto || perfil?.instagram_url || perfil?.sitio_web_url || perfil?.email
+        ) ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {perfil?.telefono_contacto && (
+              <span className="inline-flex items-center gap-1">
+                <Phone className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfil.telefono_contacto}
+              </span>
+            )}
+            {perfil?.instagram_url && (
+              <span className="inline-flex items-center gap-1">
+                <AtSign className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfil.instagram_url}
+              </span>
+            )}
+            {perfil?.sitio_web_url && (
+              <span className="inline-flex items-center gap-1">
+                <Globe className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfil.sitio_web_url}
+              </span>
+            )}
+            {perfil?.email && (
+              <span className="inline-flex items-center gap-1">
+                <Mail className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfil.email}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span>Plan de Dietocálculo · Sistema Mexicano de Alimentos Equivalentes (SMAE)</span>
+        )}
+        <span className="font-semibold" style={{ color: primaryColor }}>
+          Rango óptimo de adecuación: 95% – 105%
+        </span>
       </footer>
     </div>
   )

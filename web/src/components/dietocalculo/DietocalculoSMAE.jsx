@@ -5,6 +5,7 @@ import {
   Check, Plus, Trash2, AlertTriangle, Loader2, History, CopyPlus, AlertCircle
 } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
+import { fetchPerfilProfesionalActual } from '../../lib/pdfBranding'
 import {
   EMPTY_EQUIVALENTES,
   EMPTY_LOCKS,
@@ -154,6 +155,13 @@ export default function DietocalculoSMAE({
   const [loadingHistorial, setLoadingHistorial]     = useState(false)
   const [saving, setSaving]                         = useState(false)
   const [dbError, setDbError]                       = useState(null)
+  const [perfilProfesional, setPerfilProfesional]   = useState(null)
+
+  useEffect(() => {
+    fetchPerfilProfesionalActual().then(p => {
+      if (p) setPerfilProfesional(p)
+    })
+  }, [])
 
   const notify = useCallback((msg) => {
     setToastMsg(msg)
@@ -904,6 +912,7 @@ export default function DietocalculoSMAE({
           pacienteNombre={patientNorm.nombre}
           controlNombre={controlNombre}
           fechaControlActivo={fechaControlActivo}
+          perfilProfesional={perfilProfesional}
         />
       </div>
     </div>

@@ -19,6 +19,7 @@ import ExportDashboardModal from '../components/ExportDashboardModal'
 import AnamnesisForm from '../components/AnamnesisForm'
 import DietocalculoSMAE from '../components/dietocalculo/DietocalculoSMAE'
 import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
+import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 
 // ── Datos Falsos ─────────────────────────────────────────────────────────────
 const weightData = [
@@ -44,8 +45,14 @@ export default function ExpedientePaciente() {
   const [listaDietocalculos, setListaDietocalculos] = useState([])
   const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
   const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
+  const [perfilProfesional, setPerfilProfesional] = useState(null)
 
   const dossierRef = useRef(null)
+
+  const fetchPerfilPro = useCallback(async () => {
+    const p = await fetchPerfilProfesionalActual()
+    if (p) setPerfilProfesional(p)
+  }, [])
 
   const fetchDietocalculosPaciente = useCallback(async () => {
     if (!id) return
@@ -69,6 +76,7 @@ export default function ExpedientePaciente() {
   const handleAbrirExportModal = () => {
     setShowExportModal(true)
     fetchDietocalculosPaciente()
+    fetchPerfilPro()
   }
 
   const handlePrintAction = useReactToPrint({
@@ -255,8 +263,9 @@ export default function ExpedientePaciente() {
     if (id) {
       fetchPaciente()
       fetchDietocalculosPaciente()
+      fetchPerfilPro()
     }
-  }, [id, fetchDietocalculosPaciente])
+  }, [id, fetchDietocalculosPaciente, fetchPerfilPro])
 
   const tabs = [
     { id: 'resumen',    label: 'Resumen'          },
@@ -762,15 +771,18 @@ export default function ExpedientePaciente() {
           }
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
+          perfilProfesional={perfilProfesional}
         />
       )}
 
-      {/* ── Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para Recharts calcula dimensiones) ── */}
+      {/* ── Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para Recharts) ── */}
       {paciente && (
         <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}
+            themeConfig={printConfig?.themeConfig}
+            perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
             datos={datosTotalesDelPaciente}
             data={datosTotalesDelPaciente}

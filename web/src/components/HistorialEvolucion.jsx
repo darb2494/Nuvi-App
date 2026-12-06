@@ -13,6 +13,7 @@ import {
   Line
 } from 'recharts'
 import { supabase } from '../lib/supabaseClient'
+import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 
 export default function HistorialEvolucion({ pacienteId }) {
   const [historialConsultas, setHistorialConsultas] = useState([])
@@ -33,8 +34,14 @@ export default function HistorialEvolucion({ pacienteId }) {
   const [listaDietocalculos, setListaDietocalculos] = useState([])
   const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
   const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
+  const [perfilProfesional, setPerfilProfesional] = useState(null)
   
   const printRef = useRef(null)
+
+  const fetchPerfilPro = useCallback(async () => {
+    const p = await fetchPerfilProfesionalActual()
+    if (p) setPerfilProfesional(p)
+  }, [])
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `Dossier_Integral_${printData?.fecha || 'Global'}`,
@@ -76,6 +83,7 @@ export default function HistorialEvolucion({ pacienteId }) {
     setPrintData(registro)
     setShowExportModal(true)
     fetchDietocalculosPaciente()
+    fetchPerfilPro()
   }
 
   useEffect(() => {
@@ -129,8 +137,9 @@ export default function HistorialEvolucion({ pacienteId }) {
 
     if (pacienteId) {
       fetchData()
+      fetchPerfilPro()
     }
-  }, [pacienteId])
+  }, [pacienteId, fetchPerfilPro])
 
   // Opciones de métricas para la gráfica
   const opcionesMetricas = [
@@ -404,6 +413,7 @@ export default function HistorialEvolucion({ pacienteId }) {
           onExport={handleGenerarPDF}
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
+          perfilProfesional={perfilProfesional}
         />
       )}
 
@@ -415,6 +425,8 @@ export default function HistorialEvolucion({ pacienteId }) {
             data={printData}
             datos={printData}
             config={printConfig}
+            themeConfig={printConfig?.themeConfig}
+            perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
           />
         </div>

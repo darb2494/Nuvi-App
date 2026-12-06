@@ -2,8 +2,18 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   X, FileDown, User, BarChart2, Utensils, TrendingUp, Ruler, Compass,
   Calculator, Sparkles, ShieldCheck, Layers, CheckCircle2, AlertCircle,
-  Loader2, FileText
+  Loader2, FileText, Palette, ChevronDown, ChevronUp, Check, PenTool, Stamp
 } from 'lucide-react'
+import {
+  PDF_COLOR_PALETTES,
+  DEFAULT_THEME_CONFIG,
+  loadPdfThemePrefs,
+  savePdfThemePrefs,
+  normalizeHexColor,
+  hexToRgba,
+  getInitials,
+  buildAcreditacionLinea,
+} from '../lib/pdfBranding'
 
 // ── Configuración por defecto del Dossier ────────────────────────────────────
 const BASE_DEFAULT_CONFIG = {
@@ -17,7 +27,7 @@ const BASE_DEFAULT_CONFIG = {
 }
 
 // ── Mapa hacia las claves que usa DossierIntegralPrint ───────────────────────
-export function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null) {
+export function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null, themeConfig = DEFAULT_THEME_CONFIG) {
   const hasSelectedDieto = Boolean(exportConfig.incluirDietocalculo && dietocalculoSeleccionado)
   return {
     // Claves legado que ya consume DossierIntegralPrint
@@ -25,11 +35,20 @@ export function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null
     plan:          Boolean(exportConfig.planNutricional),
     antropometria: Boolean(exportConfig.datosGenerales || exportConfig.graficaCompCorp),
     indices:       Boolean(exportConfig.tablasISAK || exportConfig.somatocarta),
-    // Claves granulares + Dietocálculo SMAE
+    // Claves granulares + Dietocálculo SMAE + Tema / Marca
     ...exportConfig,
     incluirDietocalculo:      hasSelectedDieto,
     dietocalculoId:           hasSelectedDieto ? (dietocalculoSeleccionado?.id || null) : null,
     dietocalculoSeleccionado: hasSelectedDieto ? dietocalculoSeleccionado : null,
+    themeConfig: {
+      colorPrimario:      normalizeHexColor(themeConfig?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
+      estiloEncabezado:   themeConfig?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
+      mostrarLogo:        Boolean(themeConfig?.mostrarLogo),
+      posicionFirmaSello: ['todas', 'final', 'ocultar'].includes(themeConfig?.posicionFirmaSello)
+        ? themeConfig.posicionFirmaSello
+        : DEFAULT_THEME_CONFIG.posicionFirmaSello,
+      mostrarContacto:    themeConfig?.mostrarContacto !== false,
+    },
   }
 }
 
@@ -135,28 +154,91 @@ function SectionCard({ icon: Icon, title, description, checked, onChange, accent
   )
 }
 
-// ── Mini-hoja wireframe para el Mapa Gráfico en Vivo ─────────────────────────
-function MiniSheet({ pageNumber, title, tag, accentColor = 'bg-teal-600', children }) {
+// ── Mini-hoja wireframe reactiva al color y estilo de marca ──────────────────
+function MiniSheet({
+  pageNumber,
+  totalPages,
+  title,
+  tag,
+  themeColor,
+  headerStyle,
+  showLogo,
+  avatarUrl,
+  specialistName,
+  posicionFirmaSello,
+  mostrarContacto,
+  children,
+}) {
+  const isBanda = headerStyle === 'banda'
+  const isLastPage = pageNumber === totalPages
+  const showFooterSig = posicionFirmaSello === 'todas' || (posicionFirmaSello === 'final' && isLastPage)
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden transition-all duration-200 animate-in fade-in slide-in-from-right-2">
+    <div
+      className="bg-white rounded-xl border shadow-xs overflow-hidden transition-all duration-200 animate-in fade-in slide-in-from-right-2"
+      style={{ borderColor: hexToRgba(themeColor, 0.25) }}
+    >
       {/* Mini membrete superior */}
-      <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+      <div
+        className="px-3 py-1.5 flex items-center justify-between gap-2 transition-colors"
+        style={
+          isBanda
+            ? { backgroundColor: themeColor, color: '#ffffff' }
+            : {
+                backgroundColor: '#ffffff',
+                borderBottomWidth: '2px',
+                borderBottomStyle: 'solid',
+                borderBottomColor: themeColor,
+              }
+        }
+      >
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${accentColor}`} />
-          <span className="text-[10px] font-extrabold text-slate-800 truncate">{title}</span>
+          {showLogo && avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt=""
+              className="w-3.5 h-3.5 rounded-full object-cover shrink-0 border border-white/60"
+            />
+          ) : (
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: isBanda ? '#ffffff' : themeColor }}
+            />
+          )}
+          <span className={`text-[10px] font-extrabold truncate ${isBanda ? 'text-white' : 'text-slate-800'}`}>
+            {title}
+          </span>
         </div>
-        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0">
+        <span
+          className="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+          style={
+            isBanda
+              ? { backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff' }
+              : { backgroundColor: hexToRgba(themeColor, 0.12), color: themeColor }
+          }
+        >
           Hoja {pageNumber}{tag ? ` · ${tag}` : ''}
         </span>
       </div>
+
       {/* Cuerpo gráfico wireframe */}
       <div className="p-2.5 space-y-2">
         {children}
       </div>
-      {/* Mini pie de firma/sello */}
-      <div className="px-3 py-1 border-t border-slate-100 flex items-center justify-between text-[8px] text-slate-400 bg-slate-50/40">
-        <span>Nuvi · Membrete clínico</span>
-        <span>Firma &amp; Sello</span>
+
+      {/* Mini pie con contacto y firma/sello según preferencia */}
+      <div className="px-3 py-1 border-t border-slate-100 flex items-center justify-between text-[8px] text-slate-400 bg-slate-50/50 gap-2">
+        <span className="truncate">
+          {specialistName || 'Perfil profesional'}
+          {mostrarContacto ? ' · Contacto' : ''}
+        </span>
+        {showFooterSig ? (
+          <span className="font-bold shrink-0" style={{ color: themeColor }}>
+            {posicionFirmaSello === 'final' ? 'Validación final' : 'Firma & Sello'}
+          </span>
+        ) : (
+          <span className="shrink-0 text-slate-300">Sin firma</span>
+        )}
       </div>
     </div>
   )
@@ -170,6 +252,7 @@ export default function ExportDashboardModal({
   pacienteNombre,
   listaDietocalculos = [],
   loadingDietocalculos = false,
+  perfilProfesional = null,
 }) {
   const safeListaDieto = useMemo(
     () => (Array.isArray(listaDietocalculos) ? listaDietocalculos : []),
@@ -179,12 +262,34 @@ export default function ExportDashboardModal({
 
   const [config, setConfig] = useState(BASE_DEFAULT_CONFIG)
   const [selectedDietoId, setSelectedDietoId] = useState('')
-  const userTouchedDietoRef = useRef(false)
+  const [themeOpen, setThemeOpen] = useState(true)
+  const [themeConfig, setThemeConfig] = useState(() => {
+    const saved = loadPdfThemePrefs()
+    return {
+      colorPrimario:      saved.colorPrimario,
+      estiloEncabezado:   saved.estiloEncabezado,
+      mostrarLogo:        saved._hasSavedMostrarLogo ? saved.mostrarLogo : Boolean(perfilProfesional?.avatar_url),
+      posicionFirmaSello: saved.posicionFirmaSello,
+      mostrarContacto:    saved.mostrarContacto,
+    }
+  })
 
-  // Reiniciar estado limpio cuando el modal se abre
+  const userTouchedDietoRef = useRef(false)
+  const userTouchedLogoRef = useRef(false)
+
+  // Reiniciar estado limpio y rehidratar preferencias al abrir
   useEffect(() => {
     if (!isOpen) return
     userTouchedDietoRef.current = false
+    const saved = loadPdfThemePrefs()
+    userTouchedLogoRef.current = Boolean(saved._hasSavedMostrarLogo)
+    setThemeConfig({
+      colorPrimario:      saved.colorPrimario,
+      estiloEncabezado:   saved.estiloEncabezado,
+      mostrarLogo:        saved._hasSavedMostrarLogo ? saved.mostrarLogo : Boolean(perfilProfesional?.avatar_url),
+      posicionFirmaSello: saved.posicionFirmaSello,
+      mostrarContacto:    saved.mostrarContacto,
+    })
     setConfig({
       ...BASE_DEFAULT_CONFIG,
       incluirDietocalculo: safeListaDieto.length > 0,
@@ -192,6 +297,14 @@ export default function ExportDashboardModal({
     setSelectedDietoId(safeListaDieto[0]?.id || '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
+
+  // Si perfilProfesional llega después de abrir y el usuario aún no tocó el toggle de logo, auto-activar si hay avatar_url
+  useEffect(() => {
+    if (!isOpen || userTouchedLogoRef.current) return
+    if (perfilProfesional?.avatar_url) {
+      setThemeConfig(prev => (prev.mostrarLogo ? prev : { ...prev, mostrarLogo: true }))
+    }
+  }, [isOpen, perfilProfesional])
 
   // Sincronización defensiva si listaDietocalculos llega asíncronamente después de abrir
   useEffect(() => {
@@ -208,6 +321,17 @@ export default function ExportDashboardModal({
       setConfig(prev => (prev.incluirDietocalculo ? prev : { ...prev, incluirDietocalculo: true }))
     }
   }, [isOpen, safeListaDieto])
+
+  const updateTheme = (patch) => {
+    if (Object.prototype.hasOwnProperty.call(patch, 'mostrarLogo')) {
+      userTouchedLogoRef.current = true
+    }
+    setThemeConfig(prev => {
+      const next = { ...prev, ...patch }
+      savePdfThemePrefs(next)
+      return next
+    })
+  }
 
   const selectedDietocalculo = useMemo(
     () => safeListaDieto.find(d => d.id === selectedDietoId) || safeListaDieto[0] || null,
@@ -259,7 +383,6 @@ export default function ExportDashboardModal({
     }
   }
 
-  // Detectar qué preset coincide actualmente
   const activePreset = (() => {
     const isPaciente =
       config.datosGenerales &&
@@ -304,6 +427,10 @@ export default function ExportDashboardModal({
     config.somatocarta,
   ].filter(Boolean).length
 
+  const primaryColor = normalizeHexColor(themeConfig.colorPrimario, '#0d9488')
+  const softBg = hexToRgba(primaryColor, 0.1)
+  const softBorder = hexToRgba(primaryColor, 0.3)
+
   // Construir hojas activas para la Vista Previa Gráfica en el orden exacto del PDF
   const previewPages = []
   if (config.datosGenerales || config.graficaCompCorp) {
@@ -315,7 +442,6 @@ export default function ExportDashboardModal({
           ? 'Datos Generales & Biométricos'
           : 'Composición Corporal',
       tag: 'Inicio',
-      accentColor: 'bg-teal-600',
       render: () => (
         <div className="space-y-1.5">
           {config.datosGenerales && (
@@ -323,7 +449,7 @@ export default function ExportDashboardModal({
               {['Peso', '% Grasa', 'Músculo', 'IMC'].map(lbl => (
                 <div key={lbl} className="bg-slate-50 border border-slate-200/70 rounded p-1 text-center">
                   <div className="text-[7px] font-bold text-slate-400 uppercase">{lbl}</div>
-                  <div className="h-2 w-6 mx-auto mt-0.5 rounded bg-teal-500/30" />
+                  <div className="h-2 w-6 mx-auto mt-0.5 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.35) }} />
                 </div>
               ))}
             </div>
@@ -331,7 +457,7 @@ export default function ExportDashboardModal({
           {config.graficaCompCorp && (
             <div className="flex items-center gap-2 bg-slate-50/80 border border-slate-100 rounded p-1.5">
               <div className="flex items-end gap-1.5 h-7 px-1">
-                <div className="w-3 h-6 bg-teal-500 rounded-t-xs" />
+                <div className="w-3 h-6 rounded-t-xs" style={{ backgroundColor: primaryColor }} />
                 <div className="w-3 h-4 bg-rose-400 rounded-t-xs" />
                 <div className="w-3 h-3 bg-blue-400 rounded-t-xs" />
               </div>
@@ -352,21 +478,21 @@ export default function ExportDashboardModal({
       key: 'plan',
       title: 'Plan Nutricional & Menú',
       tag: 'Menú',
-      accentColor: 'bg-amber-500',
       render: () => (
         <div className="space-y-1.5">
           <div className="grid grid-cols-4 gap-1">
-            {['bg-amber-100', 'bg-rose-100', 'bg-amber-100', 'bg-teal-100'].map((c, idx) => (
-              <div key={idx} className={`${c} rounded h-4`} />
-            ))}
+            <div className="bg-amber-100 rounded h-4" />
+            <div className="bg-rose-100 rounded h-4" />
+            <div className="bg-amber-100 rounded h-4" />
+            <div className="rounded h-4" style={{ backgroundColor: softBg, border: `1px solid ${softBorder}` }} />
           </div>
           <div className="space-y-1">
             <div className="border border-slate-200/80 rounded p-1 bg-slate-50/70">
-              <div className="h-1.5 w-16 bg-slate-400/50 rounded mb-1" />
+              <div className="h-1.5 w-16 rounded mb-1" style={{ backgroundColor: hexToRgba(primaryColor, 0.45) }} />
               <div className="h-1.5 w-full bg-slate-200 rounded" />
             </div>
             <div className="border border-slate-200/80 rounded p-1 bg-slate-50/70">
-              <div className="h-1.5 w-20 bg-slate-400/50 rounded mb-1" />
+              <div className="h-1.5 w-20 rounded mb-1" style={{ backgroundColor: hexToRgba(primaryColor, 0.45) }} />
               <div className="h-1.5 w-5/6 bg-slate-200 rounded" />
             </div>
           </div>
@@ -380,28 +506,30 @@ export default function ExportDashboardModal({
       key: 'smae',
       title: 'Dietocálculo & Equivalentes SMAE',
       tag: `${selectedDietocalculo?.dietosintetico?.kcalMeta || '--'} kcal`,
-      accentColor: 'bg-emerald-600',
       render: () => (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[8px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded px-1.5 py-0.5">
+          <div
+            className="flex items-center justify-between text-[8px] font-bold rounded px-1.5 py-0.5 border"
+            style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+          >
             <span className="truncate">{selectedDietocalculo?.nombre || 'Control SMAE'}</span>
             <span className="shrink-0 ml-1">{formatShortDate(selectedDietocalculo?.fecha_creacion)}</span>
           </div>
           <div className="grid grid-cols-3 gap-1">
-            <div className="h-3.5 bg-teal-50 border border-teal-200/60 rounded" />
+            <div className="h-3.5 rounded border" style={{ backgroundColor: softBg, borderColor: softBorder }} />
             <div className="h-3.5 bg-amber-50 border border-amber-200/60 rounded" />
             <div className="h-3.5 bg-rose-50 border border-rose-200/60 rounded" />
           </div>
           <div className="border border-slate-200/80 rounded p-1 space-y-1">
             <div className="grid grid-cols-5 gap-1">
               <div className="col-span-2 h-1.5 bg-slate-300 rounded" />
-              <div className="h-1.5 bg-teal-300 rounded" />
+              <div className="h-1.5 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.45) }} />
               <div className="h-1.5 bg-slate-200 rounded" />
               <div className="h-1.5 bg-slate-200 rounded" />
             </div>
             <div className="grid grid-cols-5 gap-1">
               <div className="col-span-2 h-1.5 bg-slate-200 rounded" />
-              <div className="h-1.5 bg-teal-200 rounded" />
+              <div className="h-1.5 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.3) }} />
               <div className="h-1.5 bg-slate-200 rounded" />
               <div className="h-1.5 bg-slate-200 rounded" />
             </div>
@@ -416,14 +544,13 @@ export default function ExportDashboardModal({
       key: 'progreso',
       title: 'Evolución y Progreso Histórico',
       tag: 'Curva',
-      accentColor: 'bg-sky-600',
       render: () => (
         <div className="space-y-1.5">
           <div className="h-8 bg-slate-50 border border-slate-200/70 rounded flex items-center justify-center px-2">
             <svg viewBox="0 0 120 26" className="w-full h-6">
               <polyline
                 fill="none"
-                stroke="#0d9488"
+                stroke={primaryColor}
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -440,7 +567,7 @@ export default function ExportDashboardModal({
           </div>
           <div className="grid grid-cols-4 gap-1">
             <div className="h-1.5 bg-slate-200 rounded" />
-            <div className="h-1.5 bg-teal-200 rounded" />
+            <div className="h-1.5 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.35) }} />
             <div className="h-1.5 bg-rose-200 rounded" />
             <div className="h-1.5 bg-blue-200 rounded" />
           </div>
@@ -458,18 +585,17 @@ export default function ExportDashboardModal({
           ? 'Cineantropometría ISAK'
           : 'Somatocarta & Índices Clínicos',
       tag: 'Especialista',
-      accentColor: 'bg-indigo-600',
       render: () => (
         <div className="space-y-1.5">
           {config.tablasISAK && (
             <div className="grid grid-cols-2 gap-1.5">
-              <div className="border border-indigo-100 bg-indigo-50/40 rounded p-1 space-y-1">
-                <div className="h-1.5 w-10 bg-indigo-300 rounded" />
+              <div className="border rounded p-1 space-y-1" style={{ borderColor: softBorder, backgroundColor: softBg }}>
+                <div className="h-1.5 w-10 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.5) }} />
                 <div className="h-1 w-full bg-slate-200 rounded" />
                 <div className="h-1 w-4/5 bg-slate-200 rounded" />
               </div>
-              <div className="border border-indigo-100 bg-indigo-50/40 rounded p-1 space-y-1">
-                <div className="h-1.5 w-10 bg-indigo-300 rounded" />
+              <div className="border rounded p-1 space-y-1" style={{ borderColor: softBorder, backgroundColor: softBg }}>
+                <div className="h-1.5 w-10 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.5) }} />
                 <div className="h-1 w-full bg-slate-200 rounded" />
                 <div className="h-1 w-4/5 bg-slate-200 rounded" />
               </div>
@@ -477,9 +603,9 @@ export default function ExportDashboardModal({
           )}
           {config.somatocarta && (
             <div className="grid grid-cols-3 gap-1">
-              <div className="h-4 bg-indigo-50 border border-indigo-200/70 rounded" />
-              <div className="h-4 bg-indigo-50 border border-indigo-200/70 rounded" />
-              <div className="h-4 bg-indigo-50 border border-indigo-200/70 rounded" />
+              <div className="h-4 border rounded" style={{ borderColor: softBorder, backgroundColor: softBg }} />
+              <div className="h-4 border rounded" style={{ borderColor: softBorder, backgroundColor: softBg }} />
+              <div className="h-4 border rounded" style={{ borderColor: softBorder, backgroundColor: softBg }} />
             </div>
           )}
         </div>
@@ -488,10 +614,13 @@ export default function ExportDashboardModal({
   }
 
   const estimatedPages = previewPages.length
+  const acreditacion = buildAcreditacionLinea(perfilProfesional)
+  const hasFirma = Boolean(perfilProfesional?.firma_url)
+  const hasSello = Boolean(perfilProfesional?.sello_url)
 
   const handleExport = () => {
     if (activeSectionsCount === 0) return
-    onExport(buildDossierConfig(config, selectedDietocalculo))
+    onExport(buildDossierConfig(config, selectedDietocalculo, themeConfig))
   }
 
   return (
@@ -501,7 +630,10 @@ export default function ExportDashboardModal({
         {/* ── ENCABEZADO FIJO ────────────────────────────────────────────── */}
         <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-md shadow-teal-200/70 shrink-0">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shadow-md shrink-0 transition-colors"
+              style={{ backgroundColor: primaryColor }}
+            >
               <FileDown className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
@@ -528,7 +660,7 @@ export default function ExportDashboardModal({
         {/* ── CUERPO DE 2 COLUMNAS EN DESKTOP ────────────────────────────── */}
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
 
-          {/* ── COLUMNA IZQUIERDA (60%): PRESETS Y CATEGORÍAS ─────────── */}
+          {/* ── COLUMNA IZQUIERDA (60%): PRESETS, SECCIONES Y MARCA ───── */}
           <div className="lg:w-[60%] lg:overflow-y-auto p-5 sm:p-6 space-y-5 lg:border-r border-slate-100">
 
             {/* Barra de Plantillas Rápidas (Presets de 1 clic) */}
@@ -603,6 +735,157 @@ export default function ExportDashboardModal({
                   </span>
                 </button>
               </div>
+            </div>
+
+            {/* ── SECCIÓN NUEVA: PERSONALIZACIÓN Y MARCA DEL PDF ──────────── */}
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setThemeOpen(v => !v)}
+                className="w-full px-4 py-3 bg-slate-50/80 hover:bg-slate-100/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Palette className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
+                  <span className="text-xs font-black text-slate-800 uppercase tracking-wider truncate">
+                    Personalización y Marca del PDF
+                  </span>
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-white shadow-xs shrink-0"
+                    style={{ backgroundColor: primaryColor }}
+                  />
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 hidden sm:inline">
+                    {themeConfig.estiloEncabezado === 'banda' ? 'Banda de Color' : 'Clínico Limpio'}
+                  </span>
+                </div>
+                {themeOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+              </button>
+
+              {themeOpen && (
+                <div className="p-4 space-y-3.5 border-t border-slate-100">
+                  {/* Paleta de Color Principal */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-slate-700">Color principal de tu marca</p>
+                      <p className="text-[10px] text-slate-400">Se guarda automáticamente para próximas exportaciones</p>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {PDF_COLOR_PALETTES.map(pal => {
+                        const selected = primaryColor === pal.hex
+                        return (
+                          <button
+                            key={pal.id}
+                            type="button"
+                            title={pal.name}
+                            onClick={() => updateTheme({ colorPrimario: pal.hex })}
+                            className={`w-6.5 h-6.5 rounded-full flex items-center justify-center transition-transform cursor-pointer border-2 ${
+                              selected ? 'scale-110 ring-2 ring-offset-1 ring-slate-400 border-white' : 'border-white hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: pal.hex }}
+                          >
+                            {selected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                          </button>
+                        )
+                      })}
+                      {/* Selector libre */}
+                      <label
+                        title="Elegir color personalizado"
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-bold text-slate-600 cursor-pointer"
+                      >
+                        <input
+                          type="color"
+                          value={primaryColor}
+                          onChange={(e) => updateTheme({ colorPrimario: normalizeHexColor(e.target.value, primaryColor) })}
+                          className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                        />
+                        <span className="font-mono uppercase">{primaryColor}</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Estilo de Encabezado */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <p className="text-[11px] font-bold text-slate-600 mb-1.5">Estilo de Encabezado</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateTheme({ estiloEncabezado: 'clean' })}
+                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            themeConfig.estiloEncabezado === 'clean'
+                              ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900/10'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="h-2.5 w-full bg-white border-b-2 mb-1.5 rounded-t-xs" style={{ borderBottomColor: primaryColor }} />
+                          <span className="text-[11px] font-bold text-slate-800 block leading-none">Clínico Limpio</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateTheme({ estiloEncabezado: 'banda' })}
+                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            themeConfig.estiloEncabezado === 'banda'
+                              ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900/10'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="h-2.5 w-full mb-1.5 rounded-xs" style={{ backgroundColor: primaryColor }} />
+                          <span className="text-[11px] font-bold text-slate-800 block leading-none">Banda de Color</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Toggles compactos de Logo y Contacto */}
+                    <div className="space-y-2 flex flex-col justify-end">
+                      <label className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+                        <span className="text-[11px] font-bold text-slate-700">Foto / Logo en encabezado</span>
+                        <Toggle
+                          checked={themeConfig.mostrarLogo}
+                          onChange={(val) => updateTheme({ mostrarLogo: val })}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+                        <span className="text-[11px] font-bold text-slate-700">Contacto y redes en pie</span>
+                        <Toggle
+                          checked={themeConfig.mostrarContacto}
+                          onChange={(val) => updateTheme({ mostrarContacto: val })}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Posición Firma y Sello (3 opciones rápidas) */}
+                  <div className="pt-1">
+                    <p className="text-[11px] font-bold text-slate-600 mb-1.5">Firma y Sello digital</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'todas', label: 'En todas las páginas', sub: 'Compacto en pie' },
+                        { id: 'final', label: 'Solo al final del Dossier', sub: 'Bloque amplio' },
+                        { id: 'ocultar', label: 'Ocultar', sub: 'Sin firma/sello' },
+                      ].map(opt => {
+                        const active = themeConfig.posicionFirmaSello === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateTheme({ posicionFirmaSello: opt.id })}
+                            className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              active
+                                ? 'text-white shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                            style={active ? { backgroundColor: primaryColor, borderColor: primaryColor } : undefined}
+                          >
+                            <span className="text-[11px] font-bold block leading-tight">{opt.label}</span>
+                            <span className={`text-[9px] block mt-0.5 ${active ? 'text-white/80' : 'text-slate-400'}`}>
+                              {opt.sub}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Categoría 1: PERFIL Y PROGRESO */}
@@ -755,18 +1038,18 @@ export default function ExportDashboardModal({
 
           </div>
 
-          {/* ── COLUMNA DERECHA (40%): MAPA GRÁFICO EN VIVO ───────────── */}
+          {/* ── COLUMNA DERECHA (40%): MAPA GRÁFICO EN VIVO + PERFIL REAL ── */}
           <div className="lg:w-[40%] bg-slate-50 p-5 flex flex-col justify-between gap-4 lg:overflow-y-auto">
             <div className="space-y-3">
               {/* Cabecera del mapa en vivo */}
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
                 <div>
                   <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-teal-600" />
+                    <FileText className="w-3.5 h-3.5" style={{ color: primaryColor }} />
                     Vista Previa del Dossier
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Orden real de páginas del documento PDF
+                    Orden y estilo en tiempo real
                   </p>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-[11px] font-extrabold text-slate-700 shadow-2xs shrink-0">
@@ -789,9 +1072,16 @@ export default function ExportDashboardModal({
                     <MiniSheet
                       key={page.key}
                       pageNumber={index + 1}
+                      totalPages={previewPages.length}
                       title={page.title}
                       tag={page.tag}
-                      accentColor={page.accentColor}
+                      themeColor={primaryColor}
+                      headerStyle={themeConfig.estiloEncabezado}
+                      showLogo={themeConfig.mostrarLogo}
+                      avatarUrl={perfilProfesional?.avatar_url}
+                      specialistName={perfilProfesional?.nombre_completo}
+                      posicionFirmaSello={themeConfig.posicionFirmaSello}
+                      mostrarContacto={themeConfig.mostrarContacto}
                     >
                       {page.render()}
                     </MiniSheet>
@@ -800,14 +1090,74 @@ export default function ExportDashboardModal({
               )}
             </div>
 
-            {/* Sello visual informativo inferior */}
-            <div className="bg-white border border-teal-200/80 rounded-xl p-3 flex items-start gap-2.5 shadow-2xs">
-              <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 mt-0.5">
-                <ShieldCheck className="w-4 h-4" />
+            {/* Micro-tarjeta real del Perfil Profesional desde Supabase */}
+            <div className="space-y-2">
+              <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5 shadow-2xs">
+                <div className="flex items-center gap-2.5">
+                  {perfilProfesional?.avatar_url ? (
+                    <img
+                      src={perfilProfesional.avatar_url}
+                      alt={perfilProfesional.nombre_completo || 'Especialista'}
+                      className="w-10 h-10 rounded-full object-cover border-2 shrink-0"
+                      style={{ borderColor: primaryColor }}
+                    />
+                  ) : (
+                    <div
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-white text-xs font-black shrink-0"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      {getInitials(perfilProfesional?.nombre_completo)}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-extrabold text-slate-900 truncate">
+                      {perfilProfesional?.nombre_completo || 'Perfil profesional sin configurar'}
+                    </p>
+                    <p className="text-[11px] font-semibold truncate" style={{ color: primaryColor }}>
+                      {perfilProfesional?.especialidad || 'Configura tu especialidad en Ajustes'}
+                    </p>
+                    {acreditacion && (
+                      <p className="text-[10px] text-slate-500 truncate mt-0.5">{acreditacion}</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Indicadores de Firma y Sello digital */}
+                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
+                  <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    hasFirma
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}>
+                    {hasFirma ? <CheckCircle2 className="w-3 h-3 shrink-0" /> : <PenTool className="w-3 h-3 shrink-0 text-slate-400" />}
+                    <span className="truncate">
+                      {hasFirma ? 'Firma digital' : 'Sin firma'}
+                    </span>
+                  </div>
+                  <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    hasSello
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}>
+                    {hasSello ? <CheckCircle2 className="w-3 h-3 shrink-0" /> : <Stamp className="w-3 h-3 shrink-0 text-slate-400" />}
+                    <span className="truncate">
+                      {hasSello ? 'Sello digital' : 'Sin sello'}
+                    </span>
+                  </div>
+                </div>
+                {(!hasFirma || !hasSello) && (
+                  <p className="text-[10px] text-slate-400 leading-tight">
+                    Puedes cargar tu firma o sello en <span className="font-semibold text-slate-600">Configuración</span>.
+                  </p>
+                )}
               </div>
-              <p className="text-[11px] text-slate-600 font-medium leading-snug">
-                Incluye membrete, datos del especialista, firma y sello en cada página
-              </p>
+
+              <div className="bg-white border rounded-xl p-2.5 flex items-center gap-2 shadow-2xs" style={{ borderColor: softBorder }}>
+                <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
+                <p className="text-[10px] text-slate-600 font-medium leading-snug">
+                  Membrete oficial, datos del especialista y marca aplicada en el PDF
+                </p>
+              </div>
             </div>
           </div>
 
@@ -818,8 +1168,11 @@ export default function ExportDashboardModal({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {activeSectionsCount > 0 ? (
               <>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 font-bold">
-                  <span className="w-2 h-2 rounded-full bg-teal-500" />
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold border"
+                  style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: primaryColor }} />
                   {activeSectionsCount} {activeSectionsCount === 1 ? 'sección incluida' : 'secciones incluidas'}
                 </span>
                 {config.incluirDietocalculo && selectedDietocalculo && (
@@ -848,7 +1201,8 @@ export default function ExportDashboardModal({
               type="button"
               onClick={handleExport}
               disabled={activeSectionsCount === 0}
-              className="flex items-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl transition-colors shadow-md shadow-teal-200/70 cursor-pointer"
+              className="flex items-center gap-2 px-5 py-2.5 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl transition-opacity hover:opacity-95 shadow-md cursor-pointer"
+              style={{ backgroundColor: primaryColor }}
             >
               <FileDown className="w-4 h-4" />
               Generar Dossier del Paciente

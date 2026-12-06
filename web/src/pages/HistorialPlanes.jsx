@@ -9,6 +9,7 @@ import ModalListaCompras from '../components/ModalListaCompras'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
 import ExportDashboardModal from '../components/ExportDashboardModal'
 import { normalizeGenero } from '../lib/genero'
+import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 
 // ── Mapeo de bloques a etiquetas legibles ──────────────────────────────────────
 const MEAL_LABELS = {
@@ -382,8 +383,14 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
   const [listaDietocalculos, setListaDietocalculos] = useState([])
   const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
   const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
+  const [perfilProfesional, setPerfilProfesional] = useState(null)
 
   const dossierRef = useRef(null)
+
+  const fetchPerfilPro = useCallback(async () => {
+    const p = await fetchPerfilProfesionalActual()
+    if (p) setPerfilProfesional(p)
+  }, [])
 
   const fetchDietocalculosPaciente = useCallback(async () => {
     if (!pacienteId) return
@@ -413,6 +420,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
     setPlanParaExportar(plan)
     setShowExportModal(true)
     fetchDietocalculosPaciente()
+    fetchPerfilPro()
   }
 
   const handleGenerarPDF = (configuracion) => {
@@ -447,7 +455,8 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
       }
     }
     fetchPlanes()
-  }, [pacienteId])
+    fetchPerfilPro()
+  }, [pacienteId, fetchPerfilPro])
 
   const handleEliminar = async (plan) => {
     const ok = window.confirm(
@@ -655,6 +664,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
           pacienteNombre={pacienteNombre}
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
+          perfilProfesional={perfilProfesional}
         />
       )}
 
@@ -664,6 +674,8 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}
+            themeConfig={printConfig?.themeConfig}
+            perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
             datos={datosParaImprimir}
             data={datosParaImprimir}
