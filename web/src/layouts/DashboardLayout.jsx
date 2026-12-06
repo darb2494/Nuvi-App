@@ -12,7 +12,8 @@ import {
   ChevronDown,
   Building,
   Apple,
-  Bookmark
+  Bookmark,
+  Calculator
 } from 'lucide-react'
 
 export default function DashboardLayout({ session, tenantName, userName }) {
@@ -31,6 +32,7 @@ export default function DashboardLayout({ session, tenantName, userName }) {
     { name: 'Agenda', href: '/agenda', icon: Calendar },
     { name: 'Alimentos', href: '/alimentos', icon: Apple },
     { name: 'Recetas', href: '/recetas', icon: Bookmark },
+    { name: 'Dietocálculo SMAE', href: '/dietocalculo-beta', icon: Calculator, badge: 'Beta' },
     { name: 'Configuración', href: '/configuracion', icon: Settings },
   ]
 
@@ -69,7 +71,12 @@ export default function DashboardLayout({ session, tenantName, userName }) {
               }
             >
               <item.icon className="w-5 h-5" />
-              {item.name}
+              <span className="flex-1">{item.name}</span>
+              {item.badge && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-700">
+                  {item.badge}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -101,7 +108,12 @@ export default function DashboardLayout({ session, tenantName, userName }) {
                   }
                 >
                   <item.icon className="w-5 h-5" />
-                  {item.name}
+                  <span className="flex-1">{item.name}</span>
+                  {item.badge && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-700">
+                      {item.badge}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </nav>
