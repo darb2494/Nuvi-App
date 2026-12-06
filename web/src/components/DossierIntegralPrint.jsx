@@ -21,7 +21,6 @@ import {
 } from '../lib/pdfBranding'
 import {
   SMAE_GRUPOS,
-  TIEMPOS_COMIDA,
   round1,
   safeNum,
 } from './dietocalculo/smaeData'
@@ -726,15 +725,6 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
         {showDietocalculo && (() => {
           const eqRaw = selectedDietocalculo?.equivalentes || {}
           const eqValues = (eqRaw?.valores && typeof eqRaw.valores === 'object') ? eqRaw.valores : (eqRaw || {})
-          const distRaw = selectedDietocalculo?.distribucion || {}
-          const activeMeals = (Array.isArray(distRaw?.activeMeals) && distRaw.activeMeals.length > 0)
-            ? distRaw.activeMeals
-            : TIEMPOS_COMIDA.filter(t => t.defaultActive).map(t => t.key)
-          const matriz = (distRaw?.matriz && typeof distRaw.matriz === 'object')
-            ? distRaw.matriz
-            : (distRaw?.activeMeals ? {} : (distRaw || {}))
-
-          const tiemposActivos = TIEMPOS_COMIDA.filter(t => activeMeals.includes(t.key))
 
           const toCleanEq = (val) => {
             const rounded = round1(safeNum(val, 0))
@@ -749,31 +739,20 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             if (g.id === 'aoa_mbag') {
               const totalProt = toCleanEq(safeNum(eqValues?.aoa_mbag, 0) + safeNum(eqValues?.aoa_bag, 0))
               if (totalProt <= 0) continue
-              const porTiempo = Object.fromEntries(
-                tiemposActivos.map(t => [
-                  t.key,
-                  toCleanEq(safeNum(matriz?.aoa_mbag?.[t.key], 0) + safeNum(matriz?.aoa_bag?.[t.key], 0)),
-                ])
-              )
               filasDistribucion.push({
                 id: 'proteinas',
                 nombre: 'Proteínas',
                 total: totalProt,
-                porTiempo,
               })
               continue
             }
 
             const totalGrupo = toCleanEq(eqValues?.[g.id])
             if (totalGrupo <= 0) continue
-            const porTiempo = Object.fromEntries(
-              tiemposActivos.map(t => [t.key, toCleanEq(matriz?.[g.id]?.[t.key])])
-            )
             filasDistribucion.push({
               id: g.id,
               nombre: g.nombre,
               total: totalGrupo,
-              porTiempo,
             })
           }
 
@@ -802,12 +781,12 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                 </div>
               </div>
 
-              {filasDistribucion.length === 0 || tiemposActivos.length === 0 ? (
+              {filasDistribucion.length === 0 ? (
                 <div className="p-4 border border-dashed border-slate-200 rounded-xl text-center text-slate-400 italic text-xs">
                   No se asignaron equivalencias en este plan.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 rounded-xl overflow-hidden max-w-2xl mx-auto">
                   <table className="w-full text-[11px] border-collapse">
                     <thead>
                       <tr
@@ -820,21 +799,16 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                           printColorAdjust: 'exact',
                         }}
                       >
-                        <th className="py-2.5 px-3 text-left">Grupo</th>
-                        <th className="py-2.5 px-2.5 text-center">Total Diario</th>
-                        {tiemposActivos.map(t => (
-                          <th key={t.key} className="py-2.5 px-2 text-center text-slate-700">
-                            {t.label}
-                          </th>
-                        ))}
+                        <th className="py-2.5 px-5 text-left w-[68%]">Grupo</th>
+                        <th className="py-2.5 px-5 text-center w-[32%]">Equivalencias</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filasDistribucion.map((fila, idx) => (
                         <tr key={fila.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
-                          <td className="py-2 px-3 font-bold text-slate-800">{fila.nombre}</td>
+                          <td className="py-2.5 px-5 font-bold text-slate-800">{fila.nombre}</td>
                           <td
-                            className="py-2 px-2.5 text-center font-black"
+                            className="py-2.5 px-5 text-center font-black text-xs"
                             style={{
                               color: primaryColor,
                               backgroundColor: softBg,
@@ -844,14 +818,6 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                           >
                             {fila.total}
                           </td>
-                          {tiemposActivos.map(t => {
-                            const val = fila.porTiempo[t.key]
-                            return (
-                              <td key={t.key} className="py-2 px-2 text-center font-semibold text-slate-700">
-                                {val > 0 ? val : <span className="text-slate-300">—</span>}
-                              </td>
-                            )
-                          })}
                         </tr>
                       ))}
                     </tbody>
