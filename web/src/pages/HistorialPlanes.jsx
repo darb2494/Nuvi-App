@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import {
   Loader2, ClipboardList, Flame, Beef, Droplets, Wheat, Sprout, X, Calendar,
@@ -210,13 +210,23 @@ function normalizePlanMenu(rawMenu) {
 // ── Modal de Detalle de Plan (Lectura Jerárquica) ──────────────────────────────
 function DetalleModal({ plan, onClose }) {
   const [comprasOpen, setComprasOpen] = useState(false)
+
+  const { mergedMeals, multiMenus } = useMemo(
+    () => (plan ? normalizePlanMenu(plan.menu) : { mergedMeals: {}, multiMenus: [] }),
+    [plan]
+  )
+  const isMultiMenu = multiMenus.length > 0
+  const menusForCompras = useMemo(
+    () => (isMultiMenu ? multiMenus : [{ id: 'unico', nombre: 'Menú', meals: mergedMeals }]),
+    [isMultiMenu, multiMenus, mergedMeals]
+  )
+
   if (!plan) return null
 
-  const { mergedMeals, multiMenus } = normalizePlanMenu(plan.menu)
-  const isMultiMenu = multiMenus.length > 0
-
   const req  = plan.requerimientos || {}
-  const activeBlocks = plan.bloques_activos || Object.keys(mergedMeals)
+  const activeBlocks = (Array.isArray(plan.bloques_activos) && plan.bloques_activos.length > 0)
+    ? plan.bloques_activos
+    : Object.keys(mergedMeals)
 
   // Calcula el total real del menú sumando TODOS los menús y todos sus bloques activos
   const totalMenu = isMultiMenu
@@ -364,7 +374,7 @@ function DetalleModal({ plan, onClose }) {
       <ModalListaCompras
         isOpen={comprasOpen}
         onClose={() => setComprasOpen(false)}
-        menus={isMultiMenu ? multiMenus : [{ id: 'unico', nombre: 'Menú', meals: mergedMeals }]}
+        menus={menusForCompras}
         activeBlocks={activeBlocks}
       />
     </div>
@@ -384,6 +394,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
   const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
   const [dietocalculoParaDossier, setDietocalculoParaDossier] = useState(null)
   const [perfilProfesional, setPerfilProfesional] = useState(null)
+  const [medidasHistorial, setMedidasHistorial] = useState([])
 
   const dossierRef = useRef(null)
 
@@ -411,9 +422,14 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
     }
   }, [pacienteId])
 
+  const fechaDocParsed = planParaExportar?.fecha_creacion ? new Date(planParaExportar.fecha_creacion) : null
+  const fechaDocValida = fechaDocParsed && !Number.isNaN(fechaDocParsed.getTime())
+    ? fechaDocParsed.toISOString().split('T')[0]
+    : 'Nutricional'
+
   const handlePrintAction = useReactToPrint({
     contentRef: dossierRef,
-    documentTitle: `Dossier_Plan_${planParaExportar?.fecha_creacion ? new Date(planParaExportar.fecha_creacion).toISOString().split('T')[0] : 'Nutricional'}`,
+    documentTitle: `Dossier_Plan_${fechaDocValida}`,
   })
 
   const handleAbrirExport = (plan) => {
@@ -440,14 +456,61 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
     const fetchPlanes = async () => {
       setLoading(true)
       try {
-        const { data, error } = await supabase
-          .from('planes_nutricionales')
-          .select('id, fecha_creacion, bloques_activos, requerimientos, menu')
-          .eq('paciente_id', pacienteId)
-          .order('fecha_creacion', { ascending: false })
-        if (error) throw error
-        const sorted = (data || []).sort((a, b) => new Date(b.fecha_creacion) - new Date(a.fecha_creacion))
-        setPlanes(sorted)
+        const [planesRes, anamnesisRes] = await Promise.allSettled([
+          supabase
+            .from('planes_nutricionales')
+            .select('id, fecha_creacion, bloques_activos, requerimientos, menu')
+            .eq('paciente_id', pacienteId)
+            .order('fecha_creacion', { ascending: false }),
+          supabase
+            .from('anamnesis')
+            .select('id')
+            .eq('paciente_id', pacienteId)
+            .maybeSingle()
+        ])
+
+        if (planesRes.status === 'fulfilled') {
+          if (planesRes.value.error) throw planesRes.value.error
+          const sorted = (planesRes.value.data || []).sort((a, b) => new Date(b.fecha_creacion) - new Date(a.fecha_creacion))
+          setPlanes(sorted)
+        }
+
+        const anamnesisId = anamnesisRes.status === 'fulfilled' ? anamnesisRes.value.data?.id : null
+        if (anamnesisId) {
+          const { data: medidasData, error: medidasError } = await supabase
+            .from('medidas_antropometricas')
+            .select('fecha_medicion, peso_kg, talla_cm, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera, datos_isak')
+            .eq('anamnesis_id', anamnesisId)
+            .order('fecha_medicion', { ascending: true })
+          if (!medidasError && Array.isArray(medidasData)) {
+            const formattedMedidas = medidasData.map(m => {
+              const dateObj = new Date(m.fecha_medicion)
+              if (!Number.isNaN(dateObj.getTime())) {
+                dateObj.setMinutes(dateObj.getMinutes() + dateObj.getTimezoneOffset())
+              }
+              const pesoVal = m.peso_kg != null && m.peso_kg !== '' ? Number(m.peso_kg) : null
+              const tallaVal = m.talla_cm != null && m.talla_cm !== '' ? Number(m.talla_cm) : null
+              const imcVal = pesoVal && tallaVal && tallaVal > 0
+                ? Number((pesoVal / Math.pow(tallaVal / 100, 2)).toFixed(1))
+                : null
+              return {
+                fecha: !Number.isNaN(dateObj.getTime())
+                  ? dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
+                  : '--',
+                peso: pesoVal,
+                talla: tallaVal,
+                imc: imcVal,
+                porcentajeGrasa: m.masa_grasa_pct != null && m.masa_grasa_pct !== '' ? Number(m.masa_grasa_pct) : null,
+                masaMuscular: m.masa_muscular_kg != null && m.masa_muscular_kg !== '' ? Number(m.masa_muscular_kg) : null,
+                icc: m.indice_cintura_cadera != null && m.indice_cintura_cadera !== '' ? Number(m.indice_cintura_cadera) : null,
+                datosIsak: m.datos_isak || null
+              }
+            })
+            setMedidasHistorial(formattedMedidas)
+          }
+        } else {
+          setMedidasHistorial([])
+        }
       } catch (err) {
         console.error('Error al cargar historial:', err)
       } finally {
@@ -509,13 +572,21 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
     ? `${paciente.first_name || ''} ${paciente.last_name || ''}`.trim() 
     : (pacienteData?.nombre || 'Paciente')
 
+  const ultimaMedida = medidasHistorial.length > 0 ? medidasHistorial[medidasHistorial.length - 1] : null
+
   const datosParaImprimir = planParaExportar ? {
     pacienteId,
     nombre: pacienteNombre,
-    edad: pacienteData?.edad || '--',
+    edad: pacienteData?.edad ?? null,
     sexo: normalizeGenero(pacienteData?.sexo),
-    peso: pacienteData?.peso || 70,
-    talla: pacienteData?.altura || 170,
+    peso: ultimaMedida?.peso ?? pacienteData?.peso ?? null,
+    talla: ultimaMedida?.talla ?? pacienteData?.altura ?? null,
+    imc: ultimaMedida?.imc ?? pacienteData?.imc ?? null,
+    porcentajeGrasa: ultimaMedida?.porcentajeGrasa ?? pacienteData?.porcentajeGrasa ?? null,
+    masaMuscular: ultimaMedida?.masaMuscular ?? pacienteData?.masaMuscular ?? null,
+    icc: ultimaMedida?.icc ?? pacienteData?.icc ?? null,
+    datosIsak: ultimaMedida?.datosIsak || null,
+    historial: medidasHistorial,
     fecha: formatFecha(planParaExportar.fecha_creacion),
     plan: planParaExportar,
     requerimientos: planParaExportar.requerimientos,
@@ -541,7 +612,10 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
         <div className="space-y-4">
           {planesOrdenados.map((plan, idx) => {
             const req    = plan.requerimientos || {}
-            const bloques = plan.bloques_activos || Object.keys(plan.menu || {})
+            const { mergedMeals } = normalizePlanMenu(plan.menu)
+            const bloques = (Array.isArray(plan.bloques_activos) && plan.bloques_activos.length > 0)
+              ? plan.bloques_activos
+              : Object.keys(mergedMeals)
             const isDeleting = deletingId === plan.id
 
             return (
@@ -670,7 +744,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
 
       {/* Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para Recharts) */}
       {planParaExportar && (
-        <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
+        <div className="absolute -left-[10000px] top-0 w-full pointer-events-none" aria-hidden="true">
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}

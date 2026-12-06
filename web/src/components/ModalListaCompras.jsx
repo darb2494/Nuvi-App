@@ -138,12 +138,12 @@ export default function ModalListaCompras({ isOpen, onClose, menus, activeBlocks
     doc.text(`Calculada para ${totalDias} día${totalDias > 1 ? 's' : ''}  ·  ${lista.length} ingredientes`, margin, 21)
     y = 38
 
-    // Columnas (izq y der)
+    // Columnas (izq y der) con paginación por filas locales en cada página
     const colW = (pageW - margin * 2 - 10) / 2
     const leftX = margin
     const rightX = margin + colW + 10
     const rowH = 9
-    const half = Math.ceil(lista.length / 2)
+    const pageH = doc.internal.pageSize.getHeight()
 
     const drawItem = (item, x, yPos, shade) => {
       if (shade) {
@@ -165,30 +165,42 @@ export default function ModalListaCompras({ isOpen, onClose, menus, activeBlocks
       doc.text(`${item.cantidad}g`, x + colW - 2, yPos, { align: 'right' })
     }
 
-    lista.forEach((item, idx) => {
-      const isLeft = idx < half
-      const posIdx = isLeft ? idx : idx - half
-      const x = isLeft ? leftX : rightX
-      const yPos = y + posIdx * rowH
-
-      // Nueva página si desborda
-      const pageH = doc.internal.pageSize.getHeight()
-      if (yPos > pageH - margin) {
+    let pageStart = 0
+    let startY = y
+    while (pageStart < lista.length) {
+      if (pageStart > 0) {
         doc.addPage()
-        y = margin
+        startY = margin
       }
+      const rowsPerCol = Math.max(1, Math.floor((pageH - margin - startY) / rowH))
+      const itemsPerPage = rowsPerCol * 2
+      const pageItems = lista.slice(pageStart, pageStart + itemsPerPage)
+      const leftCount = Math.min(rowsPerCol, Math.ceil(pageItems.length / 2))
 
-      drawItem(item, x, yPos, posIdx % 2 === 1)
-    })
+      pageItems.forEach((item, localIdx) => {
+        const isLeft = localIdx < leftCount
+        const rowIdx = isLeft ? localIdx : localIdx - leftCount
+        const x = isLeft ? leftX : rightX
+        const yPos = startY + rowIdx * rowH
+        drawItem(item, x, yPos, rowIdx % 2 === 1)
+      })
 
-    // Pie
-    const totalY = Math.max(y + half * rowH, y + (lista.length - half) * rowH) + 10
-    doc.setDrawColor(220, 220, 230)
-    doc.line(margin, totalY, pageW - margin, totalY)
-    doc.setFontSize(8)
-    doc.setFont('helvetica', 'italic')
-    doc.setTextColor(150, 150, 160)
-    doc.text('Generado por Nuvi · Sistema de Gestión Nutricional', pageW / 2, totalY + 6, { align: 'center' })
+      pageStart += itemsPerPage
+      if (pageStart >= lista.length) {
+        const usedRows = Math.max(leftCount, pageItems.length - leftCount)
+        let totalY = startY + usedRows * rowH + 10
+        if (totalY + 10 > pageH - margin) {
+          doc.addPage()
+          totalY = margin
+        }
+        doc.setDrawColor(220, 220, 230)
+        doc.line(margin, totalY, pageW - margin, totalY)
+        doc.setFontSize(8)
+        doc.setFont('helvetica', 'italic')
+        doc.setTextColor(150, 150, 160)
+        doc.text('Generado por Nuvi · Sistema de Gestión Nutricional', pageW / 2, totalY + 6, { align: 'center' })
+      }
+    }
 
     doc.save(`lista-compras-${totalDias}dias.pdf`)
   }
@@ -231,7 +243,10 @@ export default function ModalListaCompras({ isOpen, onClose, menus, activeBlocks
                       type="number"
                       min="0"
                       value={multipliers[idx] ?? 0}
-                      onChange={(e) => setMultipliers(prev => ({ ...prev, [idx]: parseInt(e.target.value) || 0 }))}
+                      onChange={(e) => setMultipliers(prev => ({
+                        ...prev,
+                        [idx]: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      }))}
                       className="w-14 px-1 py-1 border border-slate-300 rounded-md text-sm text-center font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                     />
                   </div>

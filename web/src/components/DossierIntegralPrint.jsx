@@ -7,7 +7,7 @@ import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Legend,
   LineChart, Line
 } from 'recharts'
-import { generoLabel } from '../lib/genero'
+import { generoLabel, esMasculino } from '../lib/genero'
 import {
   DEFAULT_THEME_CONFIG,
   loadPdfThemePrefs,
@@ -128,95 +128,121 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
   const selectedDietocalculo = dietocalculo || activeConfig?.dietocalculoSeleccionado || patientData?.dietocalculo || null
   const showDietocalculo = Boolean(activeConfig?.incluirDietocalculo && selectedDietocalculo)
 
-  // Helper formateo
-  const fmt = (val, dec = 1) => (val != null && !isNaN(val) ? Number(val).toFixed(dec).replace('.', ',') : '--')
+  // Helper formateo estricto (nunca devuelve "0,0" por "" ni "Infinity")
+  const fmt = (val, dec = 1) => {
+    if (val === null || val === undefined || val === '') return '--'
+    const num = Number(val)
+    return Number.isFinite(num) ? num.toFixed(dec).replace('.', ',') : '--'
+  }
+
+  const getScaledItemKcal = (item) => {
+    if (!item || typeof item !== 'object') return null
+    if (item.macros && Number.isFinite(Number(item.macros.calorias))) {
+      return Math.round(Number(item.macros.calorias))
+    }
+    const baseKcal = Number(item.calorias ?? item._calorias)
+    if (!Number.isFinite(baseKcal)) return null
+    const cant = Number(item.cantidad)
+    const basePortion = Number(item.porcion_base)
+    if (Number.isFinite(cant) && Number.isFinite(basePortion) && basePortion > 0) {
+      return Math.round(baseKcal * (cant / basePortion))
+    }
+    return Math.round(baseKcal)
+  }
+
+  const getRecetaTotalKcal = (entry) => {
+    if (!entry || typeof entry !== 'object') return null
+    if (entry.macros && Number.isFinite(Number(entry.macros.calorias))) {
+      return Math.round(Number(entry.macros.calorias))
+    }
+    if (Array.isArray(entry.ingredientes) && entry.ingredientes.length > 0) {
+      let sum = 0
+      let hasAny = false
+      entry.ingredientes.forEach(ing => {
+        const k = getScaledItemKcal(ing)
+        if (k !== null) {
+          sum += k
+          hasAny = true
+        }
+      })
+      if (hasAny) return Math.round(sum)
+    }
+    const direct = Number(entry.calorias)
+    return Number.isFinite(direct) ? Math.round(direct) : null
+  }
 
   const fecha = patientData.fecha || new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
   const nombrePaciente = patientData.nombre || (patientData.paciente?.first_name 
     ? `${patientData.paciente?.first_name || ''} ${patientData.paciente?.last_name || ''}`.trim()
     : 'Paciente')
 
-  // Métricas antropométricas
-  const peso = parseFloat(patientData.peso) || 70
-  const talla = parseFloat(patientData.talla) || 170
-  const imc = patientData.imc && patientData.imc !== '--' ? patientData.imc : (peso / Math.pow(talla / 100, 2)).toFixed(1)
-  const grasaPct = parseFloat(patientData.porcentajeGrasa) || 21.5
-  const musculoKg = parseFloat(patientData.masaMuscular) || 34.2
-  const grasaKg = Math.round((peso * (grasaPct / 100)) * 10) / 10
-  const masaResidualKg = Math.max(0, Math.round((peso - grasaKg - musculoKg) * 10) / 10)
-  const icc = patientData.icc && patientData.icc !== '--' ? patientData.icc : '0.85'
+  // Métricas antropométricas reales (sin datos ficticios)
+  const rawPeso = parseFloat(patientData.peso)
+  const peso = Number.isFinite(rawPeso) && rawPeso > 0 ? rawPeso : null
+  const rawTalla = parseFloat(patientData.talla)
+  const talla = Number.isFinite(rawTalla) && rawTalla > 0 ? rawTalla : null
+
+  const rawImcProp = parseFloat(patientData.imc)
+  const imc = (Number.isFinite(rawImcProp) && rawImcProp > 0)
+    ? rawImcProp.toFixed(1)
+    : (peso && talla ? (peso / Math.pow(talla / 100, 2)).toFixed(1) : '--')
+
+  const rawGrasaPct = parseFloat(patientData.porcentajeGrasa)
+  const grasaPct = Number.isFinite(rawGrasaPct) && rawGrasaPct >= 0 ? rawGrasaPct : null
+
+  const rawMusculoKg = parseFloat(patientData.masaMuscular)
+  const musculoKg = Number.isFinite(rawMusculoKg) && rawMusculoKg >= 0 ? rawMusculoKg : null
+
+  const grasaKg = (peso !== null && grasaPct !== null)
+    ? Math.round((peso * (grasaPct / 100)) * 10) / 10
+    : null
+  const masaResidualKg = (peso !== null && grasaKg !== null && musculoKg !== null)
+    ? Math.max(0, Math.round((peso - grasaKg - musculoKg) * 10) / 10)
+    : null
+
+  const rawIcc = parseFloat(patientData.icc)
+  const iccNum = Number.isFinite(rawIcc) && rawIcc > 0 ? rawIcc : null
+  const icc = iccNum !== null ? String(patientData.icc) : '--'
 
   // Requerimientos del plan
   const planObj = patientData.plan || {}
   const reqObj = planObj.requerimientos || {}
-  const reqCalorias = reqObj.calorias || 2000
-  const reqProteinas = reqObj.macros_g?.proteinas || Math.round((reqCalorias * 0.25) / 4)
-  const reqGrasas = reqObj.macros_g?.grasas || Math.round((reqCalorias * 0.25) / 9)
-  const reqCarbos = reqObj.macros_g?.carbohidratos || Math.round((reqCalorias * 0.50) / 4)
+  const hasPlan = Boolean(patientData.plan && (reqObj.calorias != null || planObj.menu))
+  const reqCalorias = Number.isFinite(Number(reqObj.calorias)) ? Number(reqObj.calorias) : 0
+  const reqProteinas = Number.isFinite(Number(reqObj.macros_g?.proteinas)) ? Number(reqObj.macros_g.proteinas) : 0
+  const reqGrasas = Number.isFinite(Number(reqObj.macros_g?.grasas)) ? Number(reqObj.macros_g.grasas) : 0
+  const reqCarbos = Number.isFinite(Number(reqObj.macros_g?.carbohidratos)) ? Number(reqObj.macros_g.carbohidratos) : 0
 
-  // Menú estructurado
+  // Menús estructurados (soporta multi-menú en array y formato antiguo en objeto plano)
   const rawMenu = planObj.menu
-  let mealsData = {}
+  let menuList = []
   if (Array.isArray(rawMenu) && rawMenu.length > 0) {
-    mealsData = rawMenu[0].meals || {}
+    menuList = rawMenu.map((m, idx) => ({
+      id: m?.id || `menu-${idx}`,
+      nombre: m?.nombre || `Menú ${idx + 1}`,
+      meals: (m?.meals && typeof m.meals === 'object') ? m.meals : {},
+    }))
   } else if (rawMenu && typeof rawMenu === 'object') {
-    mealsData = rawMenu.meals || rawMenu
-  }
-
-  // Fallback si no hay alimentos registrados aún
-  const hasMeals = Object.keys(mealsData).some(k => Array.isArray(mealsData[k]) && mealsData[k].length > 0)
-  if (!hasMeals) {
-    mealsData = {
-      desayuno: [
-        { tipo: 'alimento', nombre: 'Huevos revueltos con espinacas', cantidad: 150, calorias: 220, proteinas: 18, grasas: 14, carbohidratos: 2 },
-        { tipo: 'alimento', nombre: 'Avena cocida en agua con canela', cantidad: 200, calorias: 150, proteinas: 5, grasas: 3, carbohidratos: 27 }
-      ],
-      almuerzo: [
-        {
-          tipo: 'receta',
-          nombre: 'Bowl de Pollo y Quinoa Mediterráneo',
-          calorias: 580,
-          proteinas: 45,
-          grasas: 16,
-          carbohidratos: 62,
-          ingredientes: [
-            { nombre: 'Pechuga de pollo a la plancha', cantidad: 180, calorias: 295 },
-            { nombre: 'Quinoa cocida', cantidad: 150, calorias: 180 },
-            { nombre: 'Aguacate en cubos', cantidad: 50, calorias: 80 },
-            { nombre: 'Aceite de oliva virgen extra', cantidad: 10, calorias: 88 }
-          ]
-        }
-      ],
-      merienda: [
-        { tipo: 'alimento', nombre: 'Yogurt Griego natural sin azúcar', cantidad: 150, calorias: 90, proteinas: 15, grasas: 0, carbohidratos: 6 },
-        { tipo: 'alimento', nombre: 'Nueces o almendras tostadas', cantidad: 20, calorias: 130, proteinas: 4, grasas: 12, carbohidratos: 3 }
-      ],
-      cena: [
-        { tipo: 'alimento', nombre: 'Filete de salmón al horno', cantidad: 160, calorias: 330, proteinas: 34, grasas: 20, carbohidratos: 0 },
-        { tipo: 'alimento', nombre: 'Ensalada verde con tomate cherry y pepino', cantidad: 200, calorias: 65, proteinas: 2, grasas: 1, carbohidratos: 12 }
-      ]
-    }
+    const singleMeals = (rawMenu.meals && typeof rawMenu.meals === 'object') ? rawMenu.meals : rawMenu
+    menuList = [{ id: 'unico', nombre: rawMenu.nombre || 'Pauta Alimentaria', meals: singleMeals }]
   }
 
   // Datos para gráfico de composición corporal (FIJO - NO RESPONSIVE CONTAINER)
-  const dataComposicion = [
-    { name: 'Masa Muscular', valor: musculoKg, color: primaryColor },
-    { name: 'Masa Grasa', valor: grasaKg, color: '#f43f5e' },
-    { name: 'Masa Residual/Ósea', valor: masaResidualKg, color: '#3b82f6' },
-  ]
+  const hasCompData = musculoKg !== null || grasaKg !== null || masaResidualKg !== null
+  const dataComposicion = hasCompData ? [
+    { name: 'Masa Muscular', valor: musculoKg ?? 0, color: primaryColor },
+    { name: 'Masa Grasa', valor: grasaKg ?? 0, color: '#f43f5e' },
+    { name: 'Masa Residual/Ósea', valor: masaResidualKg ?? 0, color: '#3b82f6' },
+  ] : []
 
-  // Datos para gráfico de progreso histórico (FIJO - NO RESPONSIVE CONTAINER)
-  const rawHistorial = patientData.historial || []
-  const dataHistorial = rawHistorial.length > 0 ? rawHistorial.map(h => ({
-    fecha: h.fecha || '--',
-    peso: h.peso != null ? parseFloat(h.peso) : null,
-    porcentajeGrasa: h.porcentajeGrasa != null ? parseFloat(h.porcentajeGrasa) : null,
-    masaMuscular: h.masaMuscular != null ? parseFloat(h.masaMuscular) : null,
-  })) : [
-    { fecha: 'Consulta 1', peso: peso + 2.5, porcentajeGrasa: grasaPct + 1.8, masaMuscular: musculoKg - 0.8 },
-    { fecha: 'Consulta 2', peso: peso + 1.2, porcentajeGrasa: grasaPct + 0.9, masaMuscular: musculoKg - 0.3 },
-    { fecha: 'Actual', peso: peso, porcentajeGrasa: grasaPct, masaMuscular: musculoKg },
-  ]
+  // Datos reales para gráfico de progreso histórico (FIJO - NO RESPONSIVE CONTAINER)
+  const rawHistorial = Array.isArray(patientData.historial) ? patientData.historial : []
+  const dataHistorial = rawHistorial.map(h => ({
+    fecha: h?.fecha || '--',
+    peso: h?.peso != null && Number.isFinite(Number(h.peso)) ? Number(h.peso) : null,
+    porcentajeGrasa: h?.porcentajeGrasa != null && Number.isFinite(Number(h.porcentajeGrasa)) ? Number(h.porcentajeGrasa) : null,
+    masaMuscular: h?.masaMuscular != null && Number.isFinite(Number(h.masaMuscular)) ? Number(h.masaMuscular) : null,
+  })).filter(h => h.peso !== null || h.porcentajeGrasa !== null || h.masaMuscular !== null)
 
   const edadTexto = (patientData.edad != null && patientData.edad !== '' && patientData.edad !== '--')
     ? `${patientData.edad} años`
@@ -330,32 +356,44 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Edad / Sexo</span>
                 <span className="font-bold text-slate-800 text-sm print:text-black">
-                  {patientData.edad !== '--' ? `${patientData.edad} años` : 'N/A'} · {generoLabel(patientData.sexo)}
+                  {edadTexto || 'N/A'} · {generoLabel(patientData.sexo)}
                 </span>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Estatura / Talla</span>
-                <span className="font-bold text-slate-800 text-sm print:text-black">{talla} cm</span>
+                <span className="font-bold text-slate-800 text-sm print:text-black">
+                  {talla !== null ? `${fmt(talla)} cm` : '--'}
+                </span>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">IMC Actual</span>
-                <span className="font-bold text-teal-700 text-sm print:text-black">{imc} kg/m²</span>
+                <span className="font-bold text-sm print:text-black" style={{ color: primaryColor }}>
+                  {imc !== '--' ? `${imc} kg/m²` : '--'}
+                </span>
               </div>
             </div>
 
             <div className="grid grid-cols-4 gap-4 text-xs">
               <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
                 <span className="block text-[10px] font-bold text-slate-500 uppercase">Peso Total</span>
-                <span className="text-xl font-black text-slate-900 mt-1 block print:text-black">{fmt(peso)} kg</span>
+                <span className="text-xl font-black text-slate-900 mt-1 block print:text-black">
+                  {peso !== null ? `${fmt(peso)} kg` : '--'}
+                </span>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
                 <span className="block text-[10px] font-bold text-rose-600 uppercase print:text-gray-700">% Grasa Corporal</span>
-                <span className="text-xl font-black text-rose-600 mt-1 block print:text-black">{fmt(grasaPct)} %</span>
-                <span className="text-[10px] text-slate-400 font-semibold">({fmt(grasaKg)} kg)</span>
+                <span className="text-xl font-black text-rose-600 mt-1 block print:text-black">
+                  {grasaPct !== null ? `${fmt(grasaPct)} %` : '--'}
+                </span>
+                {grasaKg !== null && (
+                  <span className="text-[10px] text-slate-400 font-semibold">({fmt(grasaKg)} kg)</span>
+                )}
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
-                <span className="block text-[10px] font-bold text-teal-600 uppercase print:text-gray-700">Masa Muscular</span>
-                <span className="text-xl font-black text-teal-600 mt-1 block print:text-black">{fmt(musculoKg)} kg</span>
+                <span className="block text-[10px] font-bold uppercase print:text-gray-700" style={{ color: primaryColor }}>Masa Muscular</span>
+                <span className="text-xl font-black mt-1 block print:text-black" style={{ color: primaryColor }}>
+                  {musculoKg !== null ? `${fmt(musculoKg)} kg` : '--'}
+                </span>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
                 <span className="block text-[10px] font-bold text-indigo-600 uppercase print:text-gray-700">Índice C/C (ICC)</span>
@@ -377,6 +415,11 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </h2>
             </div>
 
+            {!hasCompData ? (
+              <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                Sin evaluación de composición corporal registrada para este paciente.
+              </div>
+            ) : (
             <div className="flex flex-col md:flex-row items-center justify-between gap-6">
               {/* Gráfico Recharts con tamaño FIJO (NO ResponsiveContainer) y sin animación */}
               <div className="flex-shrink-0">
@@ -409,30 +452,31 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     <tr>
-                      <td className="py-2 px-3 font-bold text-teal-700 flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-teal-600 inline-block" /> Masa Muscular
+                      <td className="py-2 px-3 font-bold flex items-center gap-1.5" style={{ color: primaryColor }}>
+                        <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: primaryColor }} /> Masa Muscular
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{fmt(musculoKg)} kg</td>
-                      <td className="py-2 px-3 text-right font-semibold">{fmt((musculoKg / peso) * 100)} %</td>
+                      <td className="py-2 px-3 text-right font-black">{musculoKg !== null ? `${fmt(musculoKg)} kg` : '--'}</td>
+                      <td className="py-2 px-3 text-right font-semibold">{peso && musculoKg !== null ? `${fmt((musculoKg / peso) * 100)} %` : '--'}</td>
                     </tr>
                     <tr>
                       <td className="py-2 px-3 font-bold text-rose-600 flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Masa Grasa
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{fmt(grasaKg)} kg</td>
-                      <td className="py-2 px-3 text-right font-semibold">{fmt(grasaPct)} %</td>
+                      <td className="py-2 px-3 text-right font-black">{grasaKg !== null ? `${fmt(grasaKg)} kg` : '--'}</td>
+                      <td className="py-2 px-3 text-right font-semibold">{grasaPct !== null ? `${fmt(grasaPct)} %` : '--'}</td>
                     </tr>
                     <tr>
                       <td className="py-2 px-3 font-bold text-blue-600 flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" /> Tejido Residual / Óseo
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{fmt(masaResidualKg)} kg</td>
-                      <td className="py-2 px-3 text-right font-semibold">{fmt((masaResidualKg / peso) * 100)} %</td>
+                      <td className="py-2 px-3 text-right font-black">{masaResidualKg !== null ? `${fmt(masaResidualKg)} kg` : '--'}</td>
+                      <td className="py-2 px-3 text-right font-semibold">{peso && masaResidualKg !== null ? `${fmt((masaResidualKg / peso) * 100)} %` : '--'}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             </div>
+            )}
           </section>
         )}
 
@@ -449,6 +493,12 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             </div>
 
             {/* GRID DE REQUERIMIENTOS FORZADO PARA IMPRESIÓN */}
+            {!hasPlan ? (
+              <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                Sin plan nutricional registrado para este paciente.
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-4 gap-4 print:grid-cols-4 mb-6 w-full">
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center print:bg-amber-50">
                 <span className="block text-[11px] font-bold text-amber-800 uppercase tracking-wider print:text-gray-700">
@@ -484,7 +534,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </div>
             </div>
 
-            {/* LISTADO SECUENCIAL DE BLOQUES DE COMIDA Y RECETAS (ESTRUCTURA LINEAL Y ORDEN ESTRICTO) */}
+            {/* LISTADO SECUENCIAL DE TODOS LOS MENÚS, BLOQUES DE COMIDA Y RECETAS */}
             <div className="flex flex-col gap-6 w-full mt-6 print:block">
               {(() => {
                 const MEAL_ORDER_KEYS = [
@@ -498,26 +548,29 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                   'merienda_noche'
                 ]
 
-                const matchedLowerKeys = new Set()
-                const orderedKeys = []
+                const orderMealKeys = (mealsObj) => {
+                  const matchedLowerKeys = new Set()
+                  const orderedKeys = []
+                  MEAL_ORDER_KEYS.forEach(orderKey => {
+                    const foundKey = Object.keys(mealsObj).find(k => k.toLowerCase() === orderKey.toLowerCase())
+                    if (foundKey && Array.isArray(mealsObj[foundKey]) && mealsObj[foundKey].length > 0) {
+                      orderedKeys.push(foundKey)
+                      matchedLowerKeys.add(foundKey.toLowerCase())
+                    }
+                  })
+                  Object.keys(mealsObj).forEach(k => {
+                    if (!matchedLowerKeys.has(k.toLowerCase()) && Array.isArray(mealsObj[k]) && mealsObj[k].length > 0) {
+                      orderedKeys.push(k)
+                    }
+                  })
+                  return orderedKeys
+                }
 
-                // 1. Mapear en orden cronológico estricto
-                MEAL_ORDER_KEYS.forEach(orderKey => {
-                  const foundKey = Object.keys(mealsData).find(k => k.toLowerCase() === orderKey.toLowerCase())
-                  if (foundKey && Array.isArray(mealsData[foundKey]) && mealsData[foundKey].length > 0) {
-                    orderedKeys.push(foundKey)
-                    matchedLowerKeys.add(foundKey.toLowerCase())
-                  }
-                })
+                const menusWithMeals = menuList
+                  .map(m => ({ ...m, orderedKeys: orderMealKeys(m.meals || {}) }))
+                  .filter(m => m.orderedKeys.length > 0)
 
-                // 2. Incluir cualquier bloque adicional que no esté en la lista estándar
-                Object.keys(mealsData).forEach(k => {
-                  if (!matchedLowerKeys.has(k.toLowerCase()) && Array.isArray(mealsData[k]) && mealsData[k].length > 0) {
-                    orderedKeys.push(k)
-                  }
-                })
-
-                if (orderedKeys.length === 0) {
+                if (menusWithMeals.length === 0) {
                   return (
                     <div className="w-full text-center py-6 text-slate-400 italic text-sm">
                       Sin comidas registradas en este plan.
@@ -525,90 +578,115 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                   )
                 }
 
-                return orderedKeys.map((bloqueKey) => {
-                  const meta = MEAL_META[bloqueKey.toLowerCase()] || { 
-                    label: bloqueKey.charAt(0).toUpperCase() + bloqueKey.slice(1).replace(/_/g, ' '), 
-                    icon: '🍽️', 
-                    color: 'border-slate-200 bg-slate-50 text-slate-800' 
-                  }
-                  const items = mealsData[bloqueKey] || []
-
-                  return (
-                    <div 
-                      key={bloqueKey} 
-                      className="no-break w-full border border-slate-200 rounded-xl overflow-hidden bg-white mb-5 print:border-slate-300 print:mb-6"
-                    >
-                      {/* Cabecera del bloque: Fondo gris claro y título en mayúsculas */}
-                      <div className="bg-slate-100 print:bg-slate-100 px-4 py-2.5 border-b border-slate-200 print:border-slate-300 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base leading-none">{meta.icon}</span>
-                          <h3 className="font-black text-xs sm:text-sm text-slate-900 uppercase tracking-wider print:text-black">
-                            {meta.label.toUpperCase()}
-                          </h3>
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-500 print:text-gray-600">
-                          {items.length} {items.length === 1 ? 'preparación' : 'preparaciones'}
+                return menusWithMeals.map((menuItem, mIdx) => (
+                  <div key={menuItem.id || mIdx} className="space-y-4">
+                    {menusWithMeals.length > 1 && (
+                      <div
+                        className="flex items-center gap-3 pt-2 pb-1 border-b"
+                        style={{ borderBottomColor: softBorder }}
+                      >
+                        <span
+                          className="text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-lg border"
+                          style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+                        >
+                          {menuItem.nombre || `Menú ${mIdx + 1}`}
                         </span>
                       </div>
+                    )}
 
-                      {/* Contenido: Lista en una sola columna vertical (flex-col) */}
-                      <div className="flex flex-col divide-y divide-slate-100 w-full p-4 print:p-4">
-                        {items.map((entry, idx) => {
-                          const isReceta = entry.tipo === 'receta'
-                          const tieneIngredientes = isReceta && Array.isArray(entry.ingredientes) && entry.ingredientes.length > 0
+                    {menuItem.orderedKeys.map((bloqueKey) => {
+                      const meta = MEAL_META[bloqueKey.toLowerCase()] || { 
+                        label: bloqueKey.charAt(0).toUpperCase() + bloqueKey.slice(1).replace(/_/g, ' '), 
+                        icon: '🍽️', 
+                        color: 'border-slate-200 bg-slate-50 text-slate-800' 
+                      }
+                      const items = menuItem.meals[bloqueKey] || []
 
-                          return (
-                            <div key={idx} className="py-3 first:pt-0 last:pb-0 w-full break-words">
-                              {/* Fila principal del alimento o receta */}
-                              <div className="flex items-start justify-between gap-4 w-full">
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <span className="font-bold text-sm text-slate-900 print:text-black break-words">
-                                    {isReceta ? `🍲 ${entry.nombre}` : `• ${entry.nombre}`}
-                                  </span>
-                                  {isReceta && (
-                                    <span className="text-[9px] uppercase tracking-wider bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold px-1.5 py-0.5 rounded print:border-indigo-300 shrink-0">
-                                      Receta
-                                    </span>
+                      return (
+                        <div 
+                          key={`${menuItem.id}-${bloqueKey}`} 
+                          className="no-break w-full border border-slate-200 rounded-xl overflow-hidden bg-white mb-5 print:border-slate-300 print:mb-6"
+                        >
+                          {/* Cabecera del bloque */}
+                          <div className="bg-slate-100 print:bg-slate-100 px-4 py-2.5 border-b border-slate-200 print:border-slate-300 flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="text-base leading-none">{meta.icon}</span>
+                              <h3 className="font-black text-xs sm:text-sm text-slate-900 uppercase tracking-wider print:text-black">
+                                {meta.label.toUpperCase()}
+                              </h3>
+                            </div>
+                            <span className="text-[11px] font-semibold text-slate-500 print:text-gray-600">
+                              {items.length} {items.length === 1 ? 'preparación' : 'preparaciones'}
+                            </span>
+                          </div>
+
+                          {/* Contenido: Lista en una sola columna vertical */}
+                          <div className="flex flex-col divide-y divide-slate-100 w-full p-4 print:p-4">
+                            {items.map((entry, idx) => {
+                              const isReceta = entry.tipo === 'receta'
+                              const tieneIngredientes = isReceta && Array.isArray(entry.ingredientes) && entry.ingredientes.length > 0
+                              const entryKcal = isReceta ? getRecetaTotalKcal(entry) : getScaledItemKcal(entry)
+
+                              return (
+                                <div key={idx} className="py-3 first:pt-0 last:pb-0 w-full break-words">
+                                  {/* Fila principal del alimento o receta */}
+                                  <div className="flex items-start justify-between gap-4 w-full">
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                      <span className="font-bold text-sm text-slate-900 print:text-black break-words">
+                                        {isReceta ? `🍲 ${entry.nombre}` : `• ${entry.nombre}`}
+                                      </span>
+                                      {isReceta && (
+                                        <span className="text-[9px] uppercase tracking-wider bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold px-1.5 py-0.5 rounded print:border-indigo-300 shrink-0">
+                                          Receta
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <span className="text-xs font-bold text-slate-800 print:text-black whitespace-nowrap">
+                                        {!isReceta && entry.cantidad ? `${entry.cantidad}g` : ''}
+                                        {entryKcal !== null ? `${!isReceta && entry.cantidad ? ' · ' : ''}${entryKcal} kcal` : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* Lista de ingredientes limpia para recetas con kcal escaladas */}
+                                  {tieneIngredientes && (
+                                    <div className="mt-2.5 bg-slate-50/70 border border-slate-200/80 rounded-lg p-3 w-full print:bg-white print:border-slate-300">
+                                      <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-2 print:text-black">
+                                        Ingredientes:
+                                      </p>
+                                      <ul className="divide-y divide-slate-100 w-full text-xs">
+                                        {entry.ingredientes.map((ing, iIdx) => {
+                                          const ingKcal = getScaledItemKcal(ing)
+                                          return (
+                                            <li key={iIdx} className="py-1.5 flex items-center justify-between gap-4 w-full first:pt-0 last:pb-0">
+                                              <span className="text-slate-700 print:text-gray-800 break-words flex-1 min-w-0">
+                                                ↳ {ing.nombre}
+                                              </span>
+                                              <span className="text-slate-500 font-medium text-right shrink-0 print:text-gray-700 whitespace-nowrap">
+                                                {ing.cantidad ? `${ing.cantidad}g` : ''}
+                                                {ingKcal !== null ? ` (${ingKcal} kcal)` : ''}
+                                              </span>
+                                            </li>
+                                          )
+                                        })}
+                                      </ul>
+                                    </div>
                                   )}
                                 </div>
-                                <div className="text-right shrink-0">
-                                  <span className="text-xs font-bold text-slate-800 print:text-black whitespace-nowrap">
-                                    {entry.cantidad ? `${entry.cantidad}g` : ''}
-                                    {entry.calorias ? ` · ${Math.round(entry.calorias)} kcal` : ''}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Lista de ingredientes limpia para recetas */}
-                              {tieneIngredientes && (
-                                <div className="mt-2.5 bg-slate-50/70 border border-slate-200/80 rounded-lg p-3 w-full print:bg-white print:border-slate-300">
-                                  <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-2 print:text-black">
-                                    Ingredientes:
-                                  </p>
-                                  <ul className="divide-y divide-slate-100 w-full text-xs">
-                                    {entry.ingredientes.map((ing, iIdx) => (
-                                      <li key={iIdx} className="py-1.5 flex items-center justify-between gap-4 w-full first:pt-0 last:pb-0">
-                                        <span className="text-slate-700 print:text-gray-800 break-words flex-1 min-w-0">
-                                          ↳ {ing.nombre}
-                                        </span>
-                                        <span className="text-slate-500 font-medium text-right shrink-0 print:text-gray-700 whitespace-nowrap">
-                                          {ing.cantidad ? `${ing.cantidad}g` : ''} 
-                                          {ing.calorias ? ` (${Math.round(ing.calorias)} kcal)` : ''}
-                                        </span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ))
               })()}
             </div>
+            </>
+            )}
+
           </section>
         )}
 
@@ -964,6 +1042,11 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </h2>
             </div>
 
+            {dataHistorial.length === 0 ? (
+              <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                Sin registros históricos de evolución antropométrica todavía.
+              </div>
+            ) : (
             <div className="flex flex-col items-center">
               <LineChart
                 width={650}
@@ -1018,102 +1101,168 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                     {dataHistorial.map((reg, idx) => (
                       <tr key={idx}>
                         <td className="py-2 px-3 font-semibold text-slate-800">{reg.fecha}</td>
-                        <td className="py-2 px-3 text-right font-bold text-teal-700">{fmt(reg.peso)} kg</td>
-                        <td className="py-2 px-3 text-right font-bold text-rose-600">{fmt(reg.porcentajeGrasa)} %</td>
-                        <td className="py-2 px-3 text-right font-bold text-blue-600">{fmt(reg.masaMuscular)} kg</td>
+                        <td className="py-2 px-3 text-right font-bold" style={{ color: primaryColor }}>{reg.peso !== null ? `${fmt(reg.peso)} kg` : '--'}</td>
+                        <td className="py-2 px-3 text-right font-bold text-rose-600">{reg.porcentajeGrasa !== null ? `${fmt(reg.porcentajeGrasa)} %` : '--'}</td>
+                        <td className="py-2 px-3 text-right font-bold text-blue-600">{reg.masaMuscular !== null ? `${fmt(reg.masaMuscular)} kg` : '--'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
+            )}
           </section>
         )}
 
         {/* ===================================================================
-            SECCIÓN 5: TABLAS ISAK, PLIEGUES Y PUNTUACIONES Z
+            SECCIÓN 5: TABLAS ISAK, PLIEGUES Y PUNTUACIONES Z (SIN DATOS FALSOS)
             =================================================================== */}
-        {(activeConfig.tablasISAK ?? activeConfig.antropometria) && (
-          <section className="page-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
-              <Ruler className="w-5 h-5" style={{ color: primaryColor }} />
-              <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
-                5. Cineantropometría ISAK Completa
-              </h2>
-            </div>
+        {(activeConfig.tablasISAK ?? activeConfig.antropometria) && (() => {
+          const isakSrc = (patientData.datosIsak && typeof patientData.datosIsak === 'object')
+            ? patientData.datosIsak
+            : {}
+          const legacyAntro = (patientData.formAntro && typeof patientData.formAntro === 'object')
+            ? patientData.formAntro
+            : {}
 
-            <div className="grid grid-cols-2 gap-6 text-xs">
-              <div>
-                <h3 className="font-bold text-slate-800 mb-2 uppercase text-[11px] border-b border-slate-200 pb-1">
-                  Perímetros Corporales (cm)
-                </h3>
-                <table className="w-full text-left border-collapse">
-                  <tbody>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Cuello</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_cuello || 38)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Tórax</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_torax || 96)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Brazo Relajado</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_brazo_rel || 32)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Brazo Contraído</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_brazo_con || 35)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Cintura Mínima</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_cintura || 78)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Cadera Máxima</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_cadera || 98)} cm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Muslo Medial</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_muslo || 54)} cm</td></tr>
-                    <tr><td className="py-1.5 text-slate-600">Pantorrilla</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.c_pantorrilla || 36)} cm</td></tr>
-                  </tbody>
-                </table>
+          const pickIsak = (kNew, kLegacy) => {
+            const v = isakSrc[kNew] ?? legacyAntro[kLegacy]
+            return v !== '' && v != null && Number.isFinite(Number(v)) ? Number(v) : null
+          }
+
+          const perimetrosRows = [
+            { label: 'Brazo Relajado',  val: pickIsak('perBrazoRel', 'c_brazo_rel') },
+            { label: 'Brazo Contraído', val: pickIsak('perBrazoCon', 'c_brazo_con') },
+            { label: 'Cintura Mínima',  val: pickIsak('perCintura', 'c_cintura') },
+            { label: 'Cadera Máxima',   val: pickIsak('perCaderas', 'c_cadera') },
+            { label: 'Muslo Medial',    val: pickIsak('perMuslo', 'c_muslo') },
+            { label: 'Pantorrilla',     val: pickIsak('perPierna', 'c_pantorrilla') },
+          ]
+
+          const plieguesRows = [
+            { label: 'Tricipital',         val: pickIsak('pTriceps', 'p_tricipital') },
+            { label: 'Bicipital',          val: pickIsak('pBiceps', 'p_bicipital') },
+            { label: 'Subescapular',       val: pickIsak('pSubescapular', 'p_subescapular') },
+            { label: 'Cresta Ilíaca',      val: pickIsak('pCrestaIliaca', 'p_cresta') },
+            { label: 'Supraespinal',       val: pickIsak('pSupraespinal', 'p_suprailiaco') },
+            { label: 'Abdominal',          val: pickIsak('pAbdominal', 'p_abdominal') },
+            { label: 'Muslo Anterior',     val: pickIsak('pMuslo', 'p_muslo') },
+            { label: 'Pantorrilla Medial', val: pickIsak('pPierna', 'p_pantorrilla') },
+          ]
+
+          const hasAnyIsak = [...perimetrosRows, ...plieguesRows].some(r => r.val !== null)
+
+          return (
+            <section className="page-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
+              <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+                <Ruler className="w-5 h-5" style={{ color: primaryColor }} />
+                <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
+                  5. Cineantropometría ISAK Completa
+                </h2>
               </div>
 
-              <div>
-                <h3 className="font-bold text-slate-800 mb-2 uppercase text-[11px] border-b border-slate-200 pb-1">
-                  Pliegues Cutáneos (mm)
-                </h3>
-                <table className="w-full text-left border-collapse">
-                  <tbody>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Tricipital</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_tricipital || 12)} mm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Bicipital</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_bicipital || 6)} mm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Subescapular</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_subescapular || 14)} mm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Suprailiaco</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_suprailiaco || 11)} mm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Abdominal</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_abdominal || 18)} mm</td></tr>
-                    <tr className="border-b border-slate-100"><td className="py-1.5 text-slate-600">Muslo Anterior</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_muslo || 15)} mm</td></tr>
-                    <tr><td className="py-1.5 text-slate-600">Pantorrilla Medial</td><td className="py-1.5 text-right font-bold">{fmt(patientData.formAntro?.p_pantorrilla || 10)} mm</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-        )}
+              {!hasAnyIsak ? (
+                <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                  Sin evaluación antropométrica registrada para este paciente.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-6 text-xs">
+                  <div>
+                    <h3 className="font-bold text-slate-800 mb-2 uppercase text-[11px] border-b border-slate-200 pb-1">
+                      Perímetros Corporales (cm)
+                    </h3>
+                    <table className="w-full text-left border-collapse">
+                      <tbody>
+                        {perimetrosRows.map(row => (
+                          <tr key={row.label} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-1.5 text-slate-600">{row.label}</td>
+                            <td className="py-1.5 text-right font-bold">
+                              {row.val !== null ? `${fmt(row.val)} cm` : '--'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div>
+                    <h3 className="font-bold text-slate-800 mb-2 uppercase text-[11px] border-b border-slate-200 pb-1">
+                      Pliegues Cutáneos (mm)
+                    </h3>
+                    <table className="w-full text-left border-collapse">
+                      <tbody>
+                        {plieguesRows.map(row => (
+                          <tr key={row.label} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-1.5 text-slate-600">{row.label}</td>
+                            <td className="py-1.5 text-right font-bold">
+                              {row.val !== null ? `${fmt(row.val)} mm` : '--'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
+          )
+        })()}
 
         {/* ===================================================================
-            SECCIÓN 6: SOMATOCARTA & ÍNDICES CLÍNICOS AVANZADOS
+            SECCIÓN 6: SOMATOCARTA & ÍNDICES CLÍNICOS AVANZADOS (REAL)
             =================================================================== */}
-        {(activeConfig.somatocarta ?? activeConfig.indices) && (
-          <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
-              <Compass className="w-5 h-5" style={{ color: primaryColor }} />
-              <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
-                6. Índices Clínicos Avanzados & Somatotipo
-              </h2>
-            </div>
+        {(activeConfig.somatocarta ?? activeConfig.indices) && (() => {
+          const isMale = esMasculino(patientData.sexo)
+          let iccRiesgoTxt = 'Sin medición'
+          let iccRiesgoCls = 'text-slate-400'
+          if (iccNum !== null) {
+            if (isMale) {
+              if (iccNum < 0.85) { iccRiesgoTxt = 'Riesgo bajo'; iccRiesgoCls = 'text-emerald-600' }
+              else if (iccNum < 0.95) { iccRiesgoTxt = 'Riesgo moderado'; iccRiesgoCls = 'text-amber-600' }
+              else { iccRiesgoTxt = 'Riesgo alto'; iccRiesgoCls = 'text-rose-600' }
+            } else {
+              if (iccNum < 0.85) { iccRiesgoTxt = 'Riesgo normal'; iccRiesgoCls = 'text-emerald-600' }
+              else { iccRiesgoTxt = 'Riesgo elevado'; iccRiesgoCls = 'text-rose-600' }
+            }
+          }
 
-            <div className="grid grid-cols-3 gap-4 text-xs">
-              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
-                <span className="block text-slate-500 font-bold text-[10px] uppercase">Riesgo Cardiovascular (ICC)</span>
-                <span className="text-xl font-black text-slate-900 mt-1 block print:text-black">{icc}</span>
-                <span className="text-[10px] text-emerald-600 font-bold mt-1 block">Riesgo Normal</span>
+          const somatoLabelReal = patientData.somatoLabel || patientData.somatotipo || null
+
+          return (
+            <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
+              <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+                <Compass className="w-5 h-5" style={{ color: primaryColor }} />
+                <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
+                  6. Índices Clínicos Avanzados &amp; Somatotipo
+                </h2>
               </div>
-              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
-                <span className="block text-slate-500 font-bold text-[10px] uppercase">Índice Músculo / Grasa</span>
-                <span className="text-xl font-black text-teal-700 mt-1 block print:text-black">
-                  {grasaKg > 0 ? (musculoKg / grasaKg).toFixed(2) : '--'}
-                </span>
-                <span className="text-[10px] text-slate-500 font-medium mt-1 block">Relación hipertrofia/adiposidad</span>
+
+              <div className="grid grid-cols-3 gap-4 text-xs">
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
+                  <span className="block text-slate-500 font-bold text-[10px] uppercase">Riesgo Cardiovascular (ICC)</span>
+                  <span className="text-xl font-black text-slate-900 mt-1 block print:text-black">{icc}</span>
+                  <span className={`text-[10px] font-bold mt-1 block ${iccRiesgoCls}`}>{iccRiesgoTxt}</span>
+                </div>
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
+                  <span className="block text-slate-500 font-bold text-[10px] uppercase">Índice Músculo / Grasa</span>
+                  <span className="text-xl font-black mt-1 block print:text-black" style={{ color: primaryColor }}>
+                    {grasaKg !== null && grasaKg > 0 && musculoKg !== null ? (musculoKg / grasaKg).toFixed(2) : '--'}
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium mt-1 block">Relación hipertrofia/adiposidad</span>
+                </div>
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
+                  <span className="block text-slate-500 font-bold text-[10px] uppercase">Clasificación Somatotipo</span>
+                  <span className="text-sm font-black text-indigo-700 mt-1.5 block print:text-black">
+                    {somatoLabelReal || '--'}
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium mt-1 block">
+                    {somatoLabelReal ? 'Somatotipo Heath-Carter' : 'Sin evaluación antropométrica'}
+                  </span>
+                </div>
               </div>
-              <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 print:bg-white print:border-slate-300">
-                <span className="block text-slate-500 font-bold text-[10px] uppercase">Clasificación Somatotipo</span>
-                <span className="text-sm font-black text-indigo-700 mt-1.5 block print:text-black">Meso-Endomorfo</span>
-                <span className="text-[10px] text-slate-500 font-medium mt-1 block">Predominio musculoesquelético</span>
-              </div>
-            </div>
-          </section>
-        )}
+            </section>
+          )
+        })()}
 
         {/* ===================================================================
             BLOQUE DE VALIDACIÓN FINAL (SI posicionFirmaSello === 'final')

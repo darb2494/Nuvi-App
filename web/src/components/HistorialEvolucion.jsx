@@ -14,9 +14,27 @@ import {
 } from 'recharts'
 import { supabase } from '../lib/supabaseClient'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
+import { normalizeGenero } from '../lib/genero'
+
+const calcularEdadAnios = (fechaNacimiento) => {
+  if (!fechaNacimiento) return null
+  const nacimiento = new Date(fechaNacimiento)
+  if (Number.isNaN(nacimiento.getTime())) return null
+  const hoy = new Date()
+  let edad = hoy.getFullYear() - nacimiento.getFullYear()
+  const m = hoy.getMonth() - nacimiento.getMonth()
+  if (m < 0 || (m === 0 && hoy.getDate() < nacimiento.getDate())) edad -= 1
+  return edad >= 0 ? edad : null
+}
 
 export default function HistorialEvolucion({ pacienteId }) {
   const [historialConsultas, setHistorialConsultas] = useState([])
+  const [pacienteContext, setPacienteContext] = useState({
+    nombre: '',
+    edad: null,
+    sexo: null,
+    plan: null
+  })
   const [loading, setLoading] = useState(true)
 
   // Estado para la pestaña de métrica seleccionada
@@ -79,8 +97,29 @@ export default function HistorialEvolucion({ pacienteId }) {
     }, 150)
   }
 
+  const buildDossierPayload = useCallback((registro) => {
+    const base = registro || historialConsultas[historialConsultas.length - 1] || {}
+    return {
+      pacienteId,
+      nombre: pacienteContext.nombre || 'Paciente',
+      edad: pacienteContext.edad ?? null,
+      sexo: pacienteContext.sexo || null,
+      peso: base.peso ?? null,
+      talla: base.talla ?? null,
+      imc: base.imc ?? null,
+      porcentajeGrasa: base.porcentajeGrasa ?? null,
+      masaMuscular: base.masaMuscular ?? null,
+      icc: base.icc ?? null,
+      fecha: base.fecha || null,
+      datosIsak: base.datosIsak || null,
+      plan: pacienteContext.plan || null,
+      historial: historialConsultas,
+      perfilProfesional
+    }
+  }, [pacienteId, pacienteContext, historialConsultas, perfilProfesional])
+
   const openPrintModal = (registro) => {
-    setPrintData(registro)
+    setPrintData(buildDossierPayload(registro))
     setShowExportModal(true)
     fetchDietocalculosPaciente()
     fetchPerfilPro()
@@ -90,14 +129,43 @@ export default function HistorialEvolucion({ pacienteId }) {
     const fetchData = async () => {
       setLoading(true)
       try {
-        // Primero, obtener el anamnesis_id del paciente
-        const { data: anamnesis, error: anamnesisError } = await supabase
-          .from('anamnesis')
-          .select('id')
-          .eq('paciente_id', pacienteId)
-          .maybeSingle()
-        
-        if (anamnesisError || !anamnesis) {
+        const [profileRes, anamnesisRes, planRes] = await Promise.allSettled([
+          supabase
+            .from('profiles')
+            .select('first_name, last_name')
+            .eq('id', pacienteId)
+            .maybeSingle(),
+          supabase
+            .from('anamnesis')
+            .select('id, datos_personales(fecha_nacimiento, genero)')
+            .eq('paciente_id', pacienteId)
+            .maybeSingle(),
+          supabase
+            .from('planes_nutricionales')
+            .select('id, fecha_creacion, objetivo, bloques_activos, requerimientos, menu')
+            .eq('paciente_id', pacienteId)
+            .order('fecha_creacion', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        ])
+
+        const profileData = profileRes.status === 'fulfilled' ? profileRes.value.data : null
+        const anamnesisData = anamnesisRes.status === 'fulfilled' ? anamnesisRes.value.data : null
+        const anamnesisError = anamnesisRes.status === 'fulfilled' ? anamnesisRes.value.error : null
+        const planData = planRes.status === 'fulfilled' ? planRes.value.data : null
+
+        const dpRaw = anamnesisData?.datos_personales
+        const dp = Array.isArray(dpRaw) ? dpRaw[0] : dpRaw
+        const nombreCompleto = `${profileData?.first_name || ''} ${profileData?.last_name || ''}`.trim()
+
+        setPacienteContext({
+          nombre: nombreCompleto || 'Paciente',
+          edad: calcularEdadAnios(dp?.fecha_nacimiento),
+          sexo: dp?.genero ? normalizeGenero(dp.genero) : null,
+          plan: planData || null
+        })
+
+        if (anamnesisError || !anamnesisData?.id) {
           setHistorialConsultas([])
           setLoading(false)
           return
@@ -106,8 +174,8 @@ export default function HistorialEvolucion({ pacienteId }) {
         // Luego, obtener todas las medidas antropométricas
         const { data: medidas, error: medidasError } = await supabase
           .from('medidas_antropometricas')
-          .select('fecha_medicion, peso_kg, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera')
-          .eq('anamnesis_id', anamnesis.id)
+          .select('fecha_medicion, peso_kg, talla_cm, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera, datos_isak')
+          .eq('anamnesis_id', anamnesisData.id)
           .order('fecha_medicion', { ascending: true }) // Importante para la gráfica (antiguo a reciente)
         
         if (medidasError) throw medidasError
@@ -117,13 +185,22 @@ export default function HistorialEvolucion({ pacienteId }) {
           const dateObj = new Date(m.fecha_medicion)
           // Sumar el timezone offset para evitar que salga un día antes
           dateObj.setMinutes(dateObj.getMinutes() + dateObj.getTimezoneOffset())
-          
+
+          const pesoVal = m.peso_kg != null && m.peso_kg !== '' ? Number(m.peso_kg) : null
+          const tallaVal = m.talla_cm != null && m.talla_cm !== '' ? Number(m.talla_cm) : null
+          const imcVal = pesoVal && tallaVal && tallaVal > 0
+            ? Number((pesoVal / Math.pow(tallaVal / 100, 2)).toFixed(1))
+            : null
+
           return {
             fecha: dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
-            peso: m.peso_kg ? Number(m.peso_kg) : 0,
-            porcentajeGrasa: m.masa_grasa_pct ? Number(m.masa_grasa_pct) : 0,
-            masaMuscular: m.masa_muscular_kg ? Number(m.masa_muscular_kg) : 0,
-            icc: m.indice_cintura_cadera ? Number(m.indice_cintura_cadera) : 0
+            peso: pesoVal,
+            talla: tallaVal,
+            imc: imcVal,
+            porcentajeGrasa: m.masa_grasa_pct != null && m.masa_grasa_pct !== '' ? Number(m.masa_grasa_pct) : null,
+            masaMuscular: m.masa_muscular_kg != null && m.masa_muscular_kg !== '' ? Number(m.masa_muscular_kg) : null,
+            icc: m.indice_cintura_cadera != null && m.indice_cintura_cadera !== '' ? Number(m.indice_cintura_cadera) : null,
+            datosIsak: m.datos_isak || null
           }
         })
 
@@ -166,7 +243,9 @@ export default function HistorialEvolucion({ pacienteId }) {
   const ultimaConsulta = !isEmpty ? historialConsultas[historialConsultas.length - 1] : {}
 
   const calcularDiferencia = (key, invertido = false) => {
-    if (isEmpty) return { diff: 0, diffAbs: '0.0', isGood: true, diffText: '0', trendIcon: null }
+    if (isEmpty || ultimaConsulta[key] == null || primeraConsulta[key] == null) {
+      return { diff: 0, diffAbs: '0.0', isGood: true, diffText: '0.0', trendIcon: null }
+    }
     const diff = ultimaConsulta[key] - primeraConsulta[key]
     const diffAbs = Math.abs(diff).toFixed(1)
     
@@ -225,12 +304,7 @@ export default function HistorialEvolucion({ pacienteId }) {
         </div>
         
         <button
-          onClick={() => {
-            if (historialConsultas.length > 0) {
-              setPrintData(historialConsultas[historialConsultas.length - 1])
-            }
-            setShowExportModal(true)
-          }}
+          onClick={() => openPrintModal(historialConsultas[historialConsultas.length - 1] || null)}
           disabled={isEmpty}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm shadow-sm transition-all whitespace-nowrap
             ${!isEmpty 
@@ -419,7 +493,7 @@ export default function HistorialEvolucion({ pacienteId }) {
 
       {/* PLANTILLA MAESTRA OCULTA PARA IMPRESIÓN (Off-Screen absoluto para Recharts) */}
       {printData && (
-        <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
+        <div className="absolute -left-[10000px] top-0 w-full pointer-events-none" aria-hidden="true">
           <DossierIntegralPrint
             ref={printRef}
             data={printData}

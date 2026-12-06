@@ -1,10 +1,8 @@
 import React, { forwardRef } from 'react'
-import { Dumbbell } from 'lucide-react'
-import { buildCredencialesLinea, loadPdfThemePrefs } from '../lib/pdfBranding'
+import { Dumbbell, Phone, AtSign, Globe, Mail } from 'lucide-react'
+import { buildCredencialesLinea, loadPdfThemePrefs, DEFAULT_THEME_CONFIG, normalizeHexColor } from '../lib/pdfBranding'
 
 // Utilidad para forzar márgenes y layout A4 en @media print
-// La cabecera fija y el footer fijo requieren márgenes en el body o en el wrapper
-// para no solapar el contenido principal.
 const printStyles = `
   @media print {
     @page {
@@ -30,96 +28,159 @@ const printStyles = `
       bottom: 0;
       left: 0;
       right: 0;
-      height: 20mm;
+      min-height: 20mm;
     }
-    /* Dejar espacio para header y footer en la tabla/contenido */
+    /* Dejar espacio para header y footer para evitar colisiones */
     .print-content {
-      margin-top: 25mm;
+      margin-top: 26mm;
+      margin-bottom: 24mm;
     }
   }
 `
 
-const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, ref) => {
+const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional, themeConfig }, ref) => {
   if (!data || !calc) return null
 
   const { form } = data
   const fecha = form.fechaMedicion || new Date().toISOString().split('T')[0]
-  const theme = loadPdfThemePrefs()
-  const primaryColor = theme?.colorPrimario || '#0d9488'
+  const savedTheme = loadPdfThemePrefs()
+  const rawTheme = themeConfig || savedTheme || DEFAULT_THEME_CONFIG
+  const theme = {
+    colorPrimario:      normalizeHexColor(rawTheme?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
+    estiloEncabezado:   rawTheme?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
+    mostrarLogo:        typeof rawTheme?.mostrarLogo === 'boolean' ? rawTheme.mostrarLogo : DEFAULT_THEME_CONFIG.mostrarLogo,
+    posicionFirmaSello: ['todas', 'final', 'ocultar'].includes(rawTheme?.posicionFirmaSello)
+      ? rawTheme.posicionFirmaSello
+      : DEFAULT_THEME_CONFIG.posicionFirmaSello,
+    mostrarContacto:    rawTheme?.mostrarContacto !== false,
+  }
+  const primaryColor = theme.colorPrimario
+  const isBanda = theme.estiloEncabezado === 'banda'
+
   const nombreEspecialista = perfilProfesional?.nombre_completo || 'Especialista en Nutrición'
   const credenciales = buildCredencialesLinea(perfilProfesional)
   const hasFirma = Boolean(perfilProfesional?.firma_url)
   const hasSello = Boolean(perfilProfesional?.sello_url)
   
   // Helpers
-  const fmt = (val, dec = 1) => (val != null && isFinite(val) ? Number(val).toFixed(dec).replace('.', ',') : '--')
+  const fmt = (val, dec = 1) => (val != null && val !== '' && Number.isFinite(Number(val)) ? Number(val).toFixed(dec).replace('.', ',') : '--')
 
   return (
-    <div ref={ref} className="print:w-full print:bg-white print:text-black">
+    <div
+      ref={ref}
+      className="print:w-full print:bg-white print:text-black"
+      style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+    >
       <style>{printStyles}</style>
 
       {/* REPEATING HEADER */}
       <div
-        className="print-header flex items-center justify-between pb-2 bg-white z-50"
-        style={{ borderBottomWidth: '2px', borderBottomStyle: 'solid', borderBottomColor: primaryColor }}
+        className={`print-header flex items-center justify-between z-50 ${
+          isBanda ? 'rounded-xl px-4 py-2 text-white' : 'pb-2 bg-white'
+        }`}
+        style={
+          isBanda
+            ? { backgroundColor: primaryColor }
+            : { borderBottomWidth: '2px', borderBottomStyle: 'solid', borderBottomColor: primaryColor }
+        }
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          {perfilProfesional?.avatar_url ? (
+          {theme.mostrarLogo && perfilProfesional?.avatar_url ? (
             <img
               src={perfilProfesional.avatar_url}
               alt={nombreEspecialista}
               className="w-9 h-9 rounded-full object-cover shrink-0 border"
-              style={{ borderColor: primaryColor }}
+              style={{ borderColor: isBanda ? 'rgba(255,255,255,0.65)' : primaryColor }}
             />
           ) : (
-            <Dumbbell className="w-6 h-6 shrink-0" style={{ color: primaryColor }} />
+            <Dumbbell className="w-6 h-6 shrink-0" style={{ color: isBanda ? '#ffffff' : primaryColor }} />
           )}
           <div className="min-w-0">
-            <h1 className="text-lg font-black text-slate-900 leading-none">Antropometría ISAK</h1>
-            <p className="text-[10px] font-bold uppercase tracking-widest mt-0.5" style={{ color: primaryColor }}>
+            <h1 className={`text-lg font-black leading-none ${isBanda ? 'text-white' : 'text-slate-900'}`}>
+              Antropometría ISAK
+            </h1>
+            <p
+              className={`text-[10px] font-bold uppercase tracking-widest mt-0.5 ${isBanda ? 'text-white/90' : ''}`}
+              style={!isBanda ? { color: primaryColor } : undefined}
+            >
               {perfilProfesional?.clinica || 'Expediente Clínico'}
             </p>
           </div>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-xs font-bold text-slate-800">Fecha: {fecha}</p>
-          <p className="text-[10px] text-slate-700 font-semibold">
+          <p className={`text-xs font-bold ${isBanda ? 'text-white' : 'text-slate-800'}`}>Fecha: {fecha}</p>
+          <p className={`text-[10px] font-semibold ${isBanda ? 'text-white/90' : 'text-slate-700'}`}>
             Evaluado por: {nombreEspecialista}
             {perfilProfesional?.especialidad ? ` · ${perfilProfesional.especialidad}` : ''}
           </p>
           {credenciales && (
-            <p className="text-[9px] text-slate-500 font-medium">{credenciales}</p>
+            <p className={`text-[9px] font-medium ${isBanda ? 'text-white/80' : 'text-slate-500'}`}>{credenciales}</p>
           )}
         </div>
       </div>
 
       {/* REPEATING FOOTER */}
-      <div className="print-footer flex flex-col items-center justify-end bg-white z-50 pt-1.5 border-t border-slate-200">
-        {(hasFirma || hasSello) && (
-          <div className="flex items-center justify-center gap-4 mb-0.5">
-            {hasFirma && (
-              <img
-                src={perfilProfesional.firma_url}
-                alt="Firma"
-                className="max-h-9 max-w-[110px] object-contain mix-blend-multiply"
-              />
+      <div className="print-footer flex flex-col items-center justify-end bg-white z-50 pt-1.5 border-t border-slate-200 space-y-1">
+        {theme.posicionFirmaSello !== 'ocultar' && (
+          <>
+            {(hasFirma || hasSello) && (
+              <div className="flex items-center justify-center gap-4 mb-0.5">
+                {hasFirma && (
+                  <img
+                    src={perfilProfesional.firma_url}
+                    alt="Firma"
+                    className="max-h-9 max-w-[110px] object-contain mix-blend-multiply"
+                  />
+                )}
+                {hasSello && (
+                  <img
+                    src={perfilProfesional.sello_url}
+                    alt="Sello"
+                    className="max-h-9 max-w-[90px] object-contain mix-blend-multiply"
+                  />
+                )}
+              </div>
             )}
-            {hasSello && (
-              <img
-                src={perfilProfesional.sello_url}
-                alt="Sello"
-                className="max-h-9 max-w-[90px] object-contain mix-blend-multiply"
-              />
+            <div className="w-64 border-t border-slate-400" />
+            <p className="text-[10px] font-bold text-slate-800">
+              {nombreEspecialista}
+              {perfilProfesional?.especialidad ? ` · ${perfilProfesional.especialidad}` : ''}
+            </p>
+            {credenciales && (
+              <p className="text-[8.5px] text-slate-500 font-medium">{credenciales}</p>
+            )}
+          </>
+        )}
+
+        {theme.mostrarContacto && (
+          perfilProfesional?.telefono_contacto || perfilProfesional?.instagram_url || perfilProfesional?.sitio_web_url || perfilProfesional?.email
+        ) && (
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[8.5px] text-slate-500">
+            {perfilProfesional?.telefono_contacto && (
+              <span className="inline-flex items-center gap-1">
+                <Phone className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfilProfesional.telefono_contacto}
+              </span>
+            )}
+            {perfilProfesional?.instagram_url && (
+              <span className="inline-flex items-center gap-1">
+                <AtSign className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfilProfesional.instagram_url}
+              </span>
+            )}
+            {perfilProfesional?.sitio_web_url && (
+              <span className="inline-flex items-center gap-1">
+                <Globe className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfilProfesional.sitio_web_url}
+              </span>
+            )}
+            {perfilProfesional?.email && (
+              <span className="inline-flex items-center gap-1">
+                <Mail className="w-2.5 h-2.5" style={{ color: primaryColor }} />
+                {perfilProfesional.email}
+              </span>
             )}
           </div>
-        )}
-        <div className="w-64 border-t border-slate-400 mb-0.5"></div>
-        <p className="text-[10px] font-bold text-slate-800">
-          {nombreEspecialista}
-          {perfilProfesional?.especialidad ? ` · ${perfilProfesional.especialidad}` : ''}
-        </p>
-        {credenciales && (
-          <p className="text-[8.5px] text-slate-500 font-medium">{credenciales}</p>
         )}
       </div>
 
@@ -133,7 +194,7 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, 
 
         {config.resumen && (
           <div className="print-break-avoid border border-slate-200 rounded-lg p-4">
-            <h3 className="font-bold text-teal-700 text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2">Resumen de Medidas Base</h3>
+            <h3 className="font-bold text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2" style={{ color: primaryColor }}>Resumen de Medidas Base</h3>
             <div className="grid grid-cols-4 gap-4 text-xs">
               <div><span className="text-slate-500 block">Masa</span><span className="font-bold">{fmt(form.masa)} kg</span></div>
               <div><span className="text-slate-500 block">Talla</span><span className="font-bold">{fmt(form.talla)} cm</span></div>
@@ -145,7 +206,7 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, 
 
         {config.composicion && (
           <div className="print-break-avoid">
-             <h3 className="font-bold text-teal-700 text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2">Fraccionamiento Tisular (ISAK)</h3>
+             <h3 className="font-bold text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2" style={{ color: primaryColor }}>Fraccionamiento Tisular (ISAK)</h3>
              <table className="w-full text-xs text-left">
                <thead>
                  <tr className="border-b border-slate-300">
@@ -181,7 +242,7 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, 
 
         {config.somatotipo && (
           <div className="print-break-avoid">
-            <h3 className="font-bold text-teal-700 text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2">Somatotipo Heath-Carter</h3>
+            <h3 className="font-bold text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2" style={{ color: primaryColor }}>Somatotipo Heath-Carter</h3>
             <div className="flex items-center gap-4 text-xs">
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
                 <span className="block text-slate-500 font-bold mb-1">Clasificación</span>
@@ -198,10 +259,10 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, 
 
         {config.indices && (
           <div className="print-break-avoid">
-            <h3 className="font-bold text-teal-700 text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2">Índices Clínicos</h3>
+            <h3 className="font-bold text-sm uppercase tracking-wider mb-3 border-b border-slate-100 pb-2" style={{ color: primaryColor }}>Índices Clínicos</h3>
             <div className="grid grid-cols-2 gap-4 text-xs">
-              <div><span className="text-slate-500 block">Índice Músculo/Óseo</span><span className="font-bold">{fmt(calc.indiceMusculoOseo, 2)}</span></div>
-              <div><span className="text-slate-500 block">Índice Adiposo/Muscular</span><span className="font-bold">{fmt(calc.indiceAdiposoMuscular, 2)}</span></div>
+              <div><span className="text-slate-500 block">Índice Músculo/Óseo</span><span className="font-bold">{fmt(calc.indiceMusOseo, 2)}</span></div>
+              <div><span className="text-slate-500 block">Índice Adiposo/Muscular</span><span className="font-bold">{fmt(calc.indiceAdipMuscular, 2)}</span></div>
               <div><span className="text-slate-500 block">Índice de Conicidad</span><span className="font-bold">{fmt(calc.indiceConicidad, 3)}</span></div>
             </div>
           </div>

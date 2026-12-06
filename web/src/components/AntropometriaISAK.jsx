@@ -1316,8 +1316,8 @@ export default function AntropometriaISAK({
         </div>
       )}
 
-      {/* PARTE 2: COMPONENTE DE IMPRESIÓN (Plantilla renderizada fuera de pantalla) */}
-      <div className="hidden print:block">
+      {/* PARTE 2: COMPONENTE DE IMPRESIÓN (Aislado, solo se imprime vía react-to-print) */}
+      <div className="hidden" aria-hidden="true">
         <ReporteISAKPrint
           ref={printRef}
           data={{ form, history }}

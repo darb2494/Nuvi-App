@@ -318,7 +318,7 @@ export default function ExpedientePaciente() {
           try {
             const { data: medidasData } = await supabase
               .from('medidas_antropometricas')
-              .select('id, fecha_medicion, peso_kg, talla_cm, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera')
+              .select('id, fecha_medicion, peso_kg, talla_cm, masa_grasa_pct, masa_muscular_kg, indice_cintura_cadera, datos_isak')
               .eq('anamnesis_id', currentAnamnesisId)
               .order('fecha_medicion', { ascending: true })
               .order('created_at', { ascending: true })
@@ -337,7 +337,8 @@ export default function ExpedientePaciente() {
                   talla: m.talla_cm != null ? parseFloat(m.talla_cm) : null,
                   porcentajeGrasa: m.masa_grasa_pct != null ? parseFloat(m.masa_grasa_pct) : null,
                   masaMuscular: m.masa_muscular_kg != null ? parseFloat(m.masa_muscular_kg) : null,
-                  icc: m.indice_cintura_cadera != null ? parseFloat(m.indice_cintura_cadera) : null
+                  icc: m.indice_cintura_cadera != null ? parseFloat(m.indice_cintura_cadera) : null,
+                  datosIsak: m.datos_isak || null
                 }
               }))
             }
@@ -507,21 +508,31 @@ export default function ExpedientePaciente() {
     ? `${paciente.first_name || ''} ${paciente.last_name || ''}`.trim() 
     : 'Paciente'
 
+  const ultimaMedidaFull = historialConsultas.length > 0 ? historialConsultas[historialConsultas.length - 1] : null
+  const pesoPrintReal = pacienteData.peso || formAntro.peso || ultimaMedidaFull?.peso || null
+  const tallaPrintReal = pacienteData.altura || formAntro.talla || ultimaMedidaFull?.talla || null
+  const imcPrintReal = imcCalc !== '--'
+    ? imcCalc
+    : (pesoPrintReal && tallaPrintReal && Number(tallaPrintReal) > 0
+      ? (Number(pesoPrintReal) / Math.pow(Number(tallaPrintReal) / 100, 2)).toFixed(1)
+      : '--')
+
   const datosTotalesDelPaciente = {
     pacienteId: id,
     nombre: nombrePaciente,
     edad: pacienteData.edad,
     sexo: pacienteData.sexo,
-    peso: pacienteData.peso || formAntro.peso || (historialConsultas[historialConsultas.length - 1]?.peso) || 70,
-    talla: pacienteData.altura || formAntro.talla || 170,
-    imc: imcCalc !== '--' ? imcCalc : '24.2',
-    porcentajeGrasa: grasaCalc !== '--' ? grasaCalc : (historialConsultas[historialConsultas.length - 1]?.porcentajeGrasa) || '21.5',
-    masaMuscular: muscularCalc !== '--' ? muscularCalc : (historialConsultas[historialConsultas.length - 1]?.masaMuscular) || '34.2',
-    icc: iccCalc !== '--' ? iccCalc : (historialConsultas[historialConsultas.length - 1]?.icc) || '0.85',
+    peso: pesoPrintReal,
+    talla: tallaPrintReal,
+    imc: imcPrintReal,
+    porcentajeGrasa: grasaCalc !== '--' ? grasaCalc : (ultimaMedidaFull?.porcentajeGrasa ?? '--'),
+    masaMuscular: muscularCalc !== '--' ? muscularCalc : (ultimaMedidaFull?.masaMuscular ?? '--'),
+    icc: iccCalc !== '--' ? iccCalc : (ultimaMedidaFull?.icc ?? '--'),
     fecha: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
     paciente,
     pacienteData,
     formAntro,
+    datosIsak: ultimaMedidaFull?.datosIsak || null,
     plan: ultimoPlan,
     historial: historialConsultas,
   }
@@ -861,10 +872,12 @@ export default function ExpedientePaciente() {
                 const item = {
                   id: medidaGuardada.id,
                   fecha: dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' }),
-                  peso: medidaGuardada.peso_kg ? parseFloat(medidaGuardada.peso_kg) : null,
-                  porcentajeGrasa: medidaGuardada.masa_grasa_pct ? parseFloat(medidaGuardada.masa_grasa_pct) : null,
-                  masaMuscular: medidaGuardada.masa_muscular_kg ? parseFloat(medidaGuardada.masa_muscular_kg) : null,
-                  icc: medidaGuardada.indice_cintura_cadera ? parseFloat(medidaGuardada.indice_cintura_cadera) : null
+                  peso: medidaGuardada.peso_kg != null ? parseFloat(medidaGuardada.peso_kg) : null,
+                  talla: medidaGuardada.talla_cm != null ? parseFloat(medidaGuardada.talla_cm) : null,
+                  porcentajeGrasa: medidaGuardada.masa_grasa_pct != null ? parseFloat(medidaGuardada.masa_grasa_pct) : null,
+                  masaMuscular: medidaGuardada.masa_muscular_kg != null ? parseFloat(medidaGuardada.masa_muscular_kg) : null,
+                  icc: medidaGuardada.indice_cintura_cadera != null ? parseFloat(medidaGuardada.indice_cintura_cadera) : null,
+                  datosIsak: medidaGuardada.datos_isak || null
                 }
                 const exists = item.id && prev.some(x => x.id === item.id)
                 return exists
@@ -1083,7 +1096,7 @@ export default function ExpedientePaciente() {
 
       {/* ── Plantilla Maestra Oculta para Impresión (Off-Screen absoluto para Recharts) ── */}
       {paciente && (
-        <div className="absolute -left-[10000px] top-0 print:static print:block w-full">
+        <div className="absolute -left-[10000px] top-0 w-full pointer-events-none" aria-hidden="true">
           <DossierIntegralPrint
             ref={dossierRef}
             config={printConfig}
