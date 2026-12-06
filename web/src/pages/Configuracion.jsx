@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import {
   User, Phone, AtSign, Globe, Save, UploadCloud, Briefcase,
@@ -28,11 +28,11 @@ export default function Configuracion({ session }) {
   const firmaInputRef = useRef(null)
   const selloInputRef = useRef(null)
 
-  useEffect(() => {
-    fetchPerfil()
-  }, [])
-
-  const fetchPerfil = async () => {
+  const fetchPerfil = useCallback(async () => {
+    if (!session?.user?.id) {
+      setLoading(false)
+      return
+    }
     try {
       const { data, error } = await supabase
         .from('perfiles_profesionales')
@@ -63,7 +63,11 @@ export default function Configuracion({ session }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [session?.user?.id])
+
+  useEffect(() => {
+    fetchPerfil()
+  }, [fetchPerfil])
 
   const handleChange = (e) => {
     const { name, value } = e.target

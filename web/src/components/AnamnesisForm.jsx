@@ -61,7 +61,7 @@ const buildDefaultForm = () => ({
 function mergeSaved(saved) {
   const base = buildDefaultForm()
   if (!saved || typeof saved !== 'object') return base
-  const { objetivo, version, guardado_en, recordatorio24h, ...rest } = saved
+  const { objetivo: _objetivo, version: _version, guardado_en: _guardado_en, recordatorio24h, ...rest } = saved
   const recordatorio = emptyRecordatorio()
   if (recordatorio24h && typeof recordatorio24h === 'object') {
     TOMAS_24H.forEach(t => {
@@ -89,6 +89,24 @@ function friendlyError(err) {
 
 const inputCls =
   'w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors'
+
+function SectionHeader({ id, iconBg, icon: Icon, title, isOpen, onToggle }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(id)}
+      className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer"
+    >
+      <div className="flex items-center gap-3">
+        <div className={`w-8 h-8 rounded-full flex items-center justify-center ${iconBg}`}>
+          <Icon className="w-4 h-4" />
+        </div>
+        <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+      </div>
+      {isOpen ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+    </button>
+  )
+}
 
 export default function AnamnesisForm({
   pacienteId,
@@ -256,22 +274,6 @@ export default function AnamnesisForm({
   const generoPendiente = normalizeGenero(pacienteData?.sexo) !== normalizeGenero(generoDraft)
   const edadTxt = pacienteData?.edad !== '--' && pacienteData?.edad != null ? `${pacienteData.edad} años` : 'Edad N/A'
 
-  const SectionHeader = ({ id, iconBg, icon: Icon, title }) => (
-    <button
-      type="button"
-      onClick={() => toggleSection(id)}
-      className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer"
-    >
-      <div className="flex items-center gap-3">
-        <div className={`w-8 h-8 rounded-full flex items-center justify-center ${iconBg}`}>
-          <Icon className="w-4 h-4" />
-        </div>
-        <h3 className="text-lg font-bold text-slate-900">{title}</h3>
-      </div>
-      {sections[id] ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-    </button>
-  )
-
   return (
     <div className="space-y-4 animate-in slide-in-from-bottom-2 fade-in duration-300 max-w-4xl mx-auto">
 
@@ -344,7 +346,7 @@ export default function AnamnesisForm({
 
       {/* Acordeón 1: Antecedentes Médicos */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <SectionHeader id="clinicos" iconBg="bg-teal-100 text-teal-600" icon={Activity} title="1. Antecedentes Clínicos y Patologías" />
+        <SectionHeader id="clinicos" iconBg="bg-teal-100 text-teal-600" icon={Activity} title="1. Antecedentes Clínicos y Patologías" isOpen={sections.clinicos} onToggle={toggleSection} />
         {sections.clinicos && (
           <div className="p-6 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-8">
             <div>
@@ -391,7 +393,7 @@ export default function AnamnesisForm({
 
       {/* Acordeón 2: Estilo de Vida y Factores Psicosociales */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <SectionHeader id="estiloVida" iconBg="bg-blue-100 text-blue-600" icon={User} title="2. Estilo de Vida y Psicosocial" />
+        <SectionHeader id="estiloVida" iconBg="bg-blue-100 text-blue-600" icon={User} title="2. Estilo de Vida y Psicosocial" isOpen={sections.estiloVida} onToggle={toggleSection} />
         {sections.estiloVida && (
           <div className="p-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div>
@@ -475,7 +477,7 @@ export default function AnamnesisForm({
 
       {/* Acordeón 3: Hábitos y Conducta Alimentaria */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <SectionHeader id="alimentacion" iconBg="bg-amber-100 text-amber-600" icon={Scale} title="3. Hábitos y Conducta Alimentaria" />
+        <SectionHeader id="alimentacion" iconBg="bg-amber-100 text-amber-600" icon={Scale} title="3. Hábitos y Conducta Alimentaria" isOpen={sections.alimentacion} onToggle={toggleSection} />
         {sections.alimentacion && (
           <div className="p-6 border-t border-slate-200 space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

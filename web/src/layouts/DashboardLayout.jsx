@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { 
   LayoutDashboard, 
@@ -19,7 +19,6 @@ import {
 export default function DashboardLayout({ session, tenantName, userName }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false)
-  const navigate = useNavigate()
 
   const handleLogout = async () => {
     await supabase.auth.signOut()

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Users, CalendarDays, TrendingUp, UserPlus, CalendarPlus, Clock, ArrowRight } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Users, CalendarDays, TrendingUp, UserPlus, CalendarPlus, Clock, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react'
 import { 
   AreaChart, 
   Area, 
@@ -53,123 +53,139 @@ export default function Dashboard() {
   
   const [pacientesActivos, setPacientesActivos] = useState(0)
   const [weeklyData, setWeeklyData] = useState([])
+  const [weekRange, setWeekRange] = useState('current')
   const [loadingDashboard, setLoadingDashboard] = useState(true)
+  const [errorDashboard, setErrorDashboard] = useState(null)
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        // 1. Pacientes Activos
-        const { count, error: errPacientes } = await supabase
-          .from('profiles')
-          .select('*', { count: 'exact', head: true })
-          .eq('role', 'paciente')
-        
-        if (!errPacientes) setPacientesActivos(count || 0)
+  const fetchDashboardData = useCallback(async (range = weekRange) => {
+    setLoadingDashboard(true)
+    setErrorDashboard(null)
+    try {
+      // 1. Pacientes Activos
+      const { count, error: errPacientes } = await supabase
+        .from('profiles')
+        .select('*', { count: 'exact', head: true })
+        .eq('role', 'paciente')
 
-        // 2. Actividad Semanal (Últimos 7 días)
-        const today = new Date()
-        const days = []
-        for (let i = 6; i >= 0; i--) {
-          const d = new Date()
-          d.setDate(today.getDate() - i)
-          const offset = d.getTimezoneOffset()
-          const localDate = new Date(d.getTime() - (offset * 60 * 1000))
-          
-          days.push({
-            dayStr: d.toLocaleDateString('es-ES', { weekday: 'short' }),
-            dateStr: localDate.toISOString().split('T')[0],
-            patients: 0
-          })
-        }
+      if (errPacientes) throw errPacientes
+      setPacientesActivos(count || 0)
 
-        const startDate = days[0].dateStr
-        const endDate = days[6].dateStr
+      // 2. Actividad Semanal (Esta semana = últimos 7 días; Semana pasada = los 7 días anteriores)
+      const offsetWeeks = range === 'previous' ? 7 : 0
+      const today = new Date()
+      const days = []
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(today)
+        d.setDate(today.getDate() - offsetWeeks - i)
+        const offset = d.getTimezoneOffset()
+        const localDate = new Date(d.getTime() - (offset * 60 * 1000))
 
-        const { data: citasSemana, error: errCitas } = await supabase
-          .from('citas')
-          .select('fecha')
-          .eq('estado', 'Completada')
-          .gte('fecha', startDate)
-          .lte('fecha', endDate)
-
-        if (!errCitas && citasSemana) {
-          citasSemana.forEach(cita => {
-            const dayEntry = days.find(d => d.dateStr === cita.fecha)
-            if (dayEntry) dayEntry.patients++
-          })
-        }
-
-        setWeeklyData(days.map(d => ({ 
-          day: d.dayStr.charAt(0).toUpperCase() + d.dayStr.slice(1).replace('.', ''), 
-          patients: d.patients 
-        })))
-
-      } catch (err) {
-        console.error('Error cargando métricas generales:', err)
-      } finally {
-        setLoadingDashboard(false)
+        days.push({
+          dayStr: d.toLocaleDateString('es-ES', { weekday: 'short' }),
+          dateStr: localDate.toISOString().split('T')[0],
+          patients: 0
+        })
       }
-    }
 
-    fetchDashboardData()
+      const startDate = days[0].dateStr
+      const endDate = days[6].dateStr
+
+      const { data: citasSemana, error: errCitas } = await supabase
+        .from('citas')
+        .select('fecha')
+        .eq('estado', 'Completada')
+        .gte('fecha', startDate)
+        .lte('fecha', endDate)
+
+      if (errCitas) throw errCitas
+
+      if (citasSemana) {
+        citasSemana.forEach(cita => {
+          const dayEntry = days.find(d => d.dateStr === cita.fecha)
+          if (dayEntry) dayEntry.patients++
+        })
+      }
+
+      setWeeklyData(days.map(d => ({
+        day: d.dayStr.charAt(0).toUpperCase() + d.dayStr.slice(1).replace('.', ''),
+        patients: d.patients
+      })))
+    } catch (err) {
+      console.error('Error cargando métricas generales:', err)
+      setErrorDashboard(err?.message || 'No se pudieron cargar las métricas del consultorio.')
+    } finally {
+      setLoadingDashboard(false)
+    }
+  }, [weekRange])
+
+  const fetchIngresosMes = useCallback(async () => {
+    setLoadingIngresos(true)
+    try {
+      const today = new Date()
+      const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0]
+      const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().split('T')[0]
+
+      const { data, error } = await supabase
+        .from('citas')
+        .select('costo')
+        .eq('estado', 'Completada')
+        .gte('fecha', firstDay)
+        .lte('fecha', lastDay)
+
+      if (error) throw error
+
+      const sum = (data || []).reduce((acc, curr) => acc + (Number(curr.costo) || 0), 0)
+      setIngresosMes(sum)
+    } catch (err) {
+      console.error('Error calculando ingresos:', err)
+      setErrorDashboard(prev => prev || err?.message || 'No se pudieron cargar los ingresos del mes.')
+    } finally {
+      setLoadingIngresos(false)
+    }
+  }, [])
+
+  const fetchCitasHoy = useCallback(async () => {
+    setLoadingCitas(true)
+    try {
+      const today = new Date()
+      const offset = today.getTimezoneOffset()
+      const localDate = new Date(today.getTime() - (offset * 60 * 1000))
+      const dateString = localDate.toISOString().split('T')[0]
+
+      const { data, error } = await supabase
+        .from('citas')
+        .select(`
+          id, hora, tipo_cita, estado, paciente_id, nombre_contacto,
+          profiles:paciente_id(first_name, last_name)
+        `)
+        .eq('fecha', dateString)
+        .order('hora', { ascending: true })
+
+      if (error) throw error
+      setCitasHoy(data || [])
+    } catch (err) {
+      console.error('Error cargando citas de hoy:', err)
+      setErrorDashboard(prev => prev || err?.message || 'No se pudieron cargar las citas de hoy.')
+    } finally {
+      setLoadingCitas(false)
+    }
   }, [])
 
   useEffect(() => {
-    const fetchIngresosMes = async () => {
-      try {
-        const today = new Date()
-        const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0]
-        const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().split('T')[0]
+    fetchDashboardData(weekRange)
+  }, [fetchDashboardData, weekRange])
 
-        const { data, error } = await supabase
-          .from('citas')
-          .select('costo')
-          .eq('estado', 'Completada')
-          .gte('fecha', firstDay)
-          .lte('fecha', lastDay)
-
-        if (error) throw error
-        
-        const sum = data.reduce((acc, curr) => acc + (Number(curr.costo) || 0), 0)
-        setIngresosMes(sum)
-      } catch (err) {
-        console.error('Error calculando ingresos:', err)
-      } finally {
-        setLoadingIngresos(false)
-      }
-    }
-
+  useEffect(() => {
     fetchIngresosMes()
-  }, [])
-
-  useEffect(() => {
-    const fetchCitasHoy = async () => {
-      try {
-        const today = new Date()
-        const offset = today.getTimezoneOffset()
-        const localDate = new Date(today.getTime() - (offset * 60 * 1000))
-        const dateString = localDate.toISOString().split('T')[0]
-
-        const { data, error } = await supabase
-          .from('citas')
-          .select(`
-            id, hora, tipo_cita, estado, paciente_id, nombre_contacto,
-            profiles:paciente_id(first_name, last_name)
-          `)
-          .eq('fecha', dateString)
-          .order('hora', { ascending: true })
-
-        if (error) throw error
-        setCitasHoy(data || [])
-      } catch (err) {
-        console.error('Error cargando citas de hoy:', err)
-      } finally {
-        setLoadingCitas(false)
-      }
-    }
-
     fetchCitasHoy()
-  }, [])
+  }, [fetchIngresosMes, fetchCitasHoy])
+
+  const handleRetryDashboard = () => {
+    setErrorDashboard(null)
+    fetchDashboardData(weekRange)
+    fetchIngresosMes()
+    fetchCitasHoy()
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
@@ -203,6 +219,24 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* ── Banner de Error Visible ───────────────────────────────────────── */}
+      {errorDashboard && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{errorDashboard}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetryDashboard}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {/* ── Tarjetas de Métricas (Top) ────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         <MetricCard 
@@ -230,11 +264,18 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Actividad Semanal</h2>
-              <p className="text-sm text-slate-500">Pacientes atendidos por día</p>
+              <p className="text-sm text-slate-500">
+                Pacientes atendidos por día ({weekRange === 'previous' ? 'semana pasada' : 'últimos 7 días'})
+              </p>
             </div>
-            <select className="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-teal-500 focus:border-teal-500 block px-3 py-1.5 cursor-pointer outline-none">
-              <option>Esta semana</option>
-              <option>Semana pasada</option>
+            <select
+              value={weekRange}
+              onChange={(e) => setWeekRange(e.target.value)}
+              aria-label="Rango de actividad semanal"
+              className="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-teal-500 focus:border-teal-500 block px-3 py-1.5 cursor-pointer outline-none"
+            >
+              <option value="current">Esta semana</option>
+              <option value="previous">Semana pasada</option>
             </select>
           </div>
           

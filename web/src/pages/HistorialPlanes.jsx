@@ -93,7 +93,7 @@ function MacroChips({ m, size = 'sm' }) {
 }
 
 // ── Sub-componente: renderiza un bloque (ej. Desayuno) con sus entries ──────────
-function BloqueDetalle({ bloque, entries, meta }) {
+function BloqueDetalle({ entries, meta }) {
   return (
     <div className="border border-slate-200 rounded-xl overflow-hidden mb-3">
       {/* Cabecera del bloque */}

@@ -46,7 +46,9 @@ const IconLogOut = () => (
 
 // Número de WhatsApp del administrador en formato internacional (sin +)
 // Configura esto en /web/.env como VITE_ADMIN_WHATSAPP
-const ADMIN_WHATSAPP = import.meta.env.VITE_ADMIN_WHATSAPP || '521XXXXXXXXXX'
+const ADMIN_WHATSAPP_RAW = String(import.meta.env.VITE_ADMIN_WHATSAPP || '').replace(/\D/g, '')
+const HAS_VALID_WHATSAPP = /^\d{10,15}$/.test(ADMIN_WHATSAPP_RAW) && !/^(\d)\1+$/.test(ADMIN_WHATSAPP_RAW)
+const SUPPORT_EMAIL = String(import.meta.env.VITE_SUPPORT_EMAIL || '').trim() || 'soporte@nuvi.app'
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
@@ -76,11 +78,12 @@ export default function PendingApproval({ tenantName, userEmail, onStatusChange 
 
   // ── Abrir WhatsApp con mensaje pre-llenado ────────────────────────────────
   const handleWhatsApp = () => {
+    if (!HAS_VALID_WHATSAPP) return
     const message = encodeURIComponent(
       `Hola, soy *${userEmail}* y acabo de registrar el consultorio *"${tenantName || 'mi clínica'}"* en Nuvi. ` +
       `Quiero confirmar mi pago para activar mi cuenta. 🙌`
     )
-    window.open(`https://wa.me/${ADMIN_WHATSAPP}?text=${message}`, '_blank', 'noopener,noreferrer')
+    window.open(`https://wa.me/${ADMIN_WHATSAPP_RAW}?text=${message}`, '_blank', 'noopener,noreferrer')
   }
 
   // ── Cerrar sesión ─────────────────────────────────────────────────────────
@@ -181,22 +184,38 @@ export default function PendingApproval({ tenantName, userEmail, onStatusChange 
           {/* Botones de acción */}
           <div className="w-full flex flex-col gap-3">
 
-            {/* CTA principal — WhatsApp */}
-            <button
-              onClick={handleWhatsApp}
-              className="
-                flex items-center justify-center gap-2.5
-                w-full py-3.5 rounded-xl
-                bg-[#25D366] hover:bg-[#1ebe5a] active:bg-[#17a84f]
-                text-white font-semibold text-sm
-                shadow-lg shadow-green-200
-                transition-all duration-200
-                cursor-pointer
-              "
-            >
-              <IconWhatsApp />
-              Contactar al administrador por WhatsApp
-            </button>
+            {/* CTA principal — WhatsApp (solo si hay número real configurado) */}
+            {HAS_VALID_WHATSAPP ? (
+              <button
+                onClick={handleWhatsApp}
+                className="
+                  flex items-center justify-center gap-2.5
+                  w-full py-3.5 rounded-xl
+                  bg-[#25D366] hover:bg-[#1ebe5a] active:bg-[#17a84f]
+                  text-white font-semibold text-sm
+                  shadow-lg shadow-green-200
+                  transition-all duration-200
+                  cursor-pointer
+                "
+              >
+                <IconWhatsApp />
+                Contactar al administrador por WhatsApp
+              </button>
+            ) : (
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Activación de cuenta - ${tenantName || 'Nuvi'}`)}&body=${encodeURIComponent(`Email: ${userEmail || ''}`)}`}
+                className="
+                  flex items-center justify-center gap-2
+                  w-full py-3.5 rounded-xl
+                  bg-teal-600 hover:bg-teal-700
+                  text-white font-semibold text-sm
+                  shadow-lg shadow-teal-200
+                  transition-all duration-200
+                "
+              >
+                Solicitar activación por correo ({SUPPORT_EMAIL})
+              </a>
+            )}
 
             {/* Verificar estado */}
             <button
@@ -241,10 +260,10 @@ export default function PendingApproval({ tenantName, userEmail, onStatusChange 
       <p className="mt-8 text-xs text-slate-400">
         ¿Problemas con tu registro?{' '}
         <a
-          href={`mailto:soporte@nuvi.app?subject=Problema con registro&body=Email: ${userEmail}`}
+          href={`mailto:${SUPPORT_EMAIL}?subject=Problema con registro&body=Email: ${encodeURIComponent(userEmail || '')}`}
           className="text-teal-600 hover:text-teal-700 underline underline-offset-2"
         >
-          soporte@nuvi.app
+          {SUPPORT_EMAIL}
         </a>
       </p>
     </div>

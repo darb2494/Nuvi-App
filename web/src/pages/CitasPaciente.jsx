@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { 
   Calendar, 
@@ -9,12 +9,14 @@ import {
   XCircle,
   AlertCircle,
   CalendarDays,
-  CalendarCheck2
+  CalendarCheck2,
+  RefreshCw
 } from 'lucide-react'
 
 export default function CitasPaciente({ pacienteId, tenantId }) {
   const [citas, setCitas] = useState([])
   const [loading, setLoading] = useState(true)
+  const [fetchError, setFetchError] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -26,8 +28,10 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
     notas: ''
   })
 
-  const fetchCitas = async () => {
+  const fetchCitas = useCallback(async () => {
+    if (!pacienteId) return
     setLoading(true)
+    setFetchError(null)
     try {
       const { data, error } = await supabase
         .from('citas')
@@ -40,16 +44,17 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
       setCitas(data || [])
     } catch (err) {
       console.error('Error al cargar citas del paciente:', err)
+      setFetchError(err?.message || 'No se pudieron cargar las citas del paciente.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [pacienteId])
 
   useEffect(() => {
     if (pacienteId) {
       fetchCitas()
     }
-  }, [pacienteId])
+  }, [pacienteId, fetchCitas])
 
   const handleGuardarCita = async (e) => {
     e.preventDefault()
@@ -153,6 +158,23 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
           Agendar Nueva Cita
         </button>
       </div>
+
+      {fetchError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchCitas}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (

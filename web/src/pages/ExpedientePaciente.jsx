@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { 
-  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Plus, X, Check, AlertCircle, Loader2
+  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
@@ -48,8 +48,6 @@ const parseLocalDate = (raw) => {
   }
   return new Date(str)
 }
-
-const initialAntropometriaHistory = []
 
 export default function ExpedientePaciente() {
   const { id } = useParams()
@@ -131,10 +129,6 @@ export default function ExpedientePaciente() {
 
   // (Los acordeones y el estado del formulario de Anamnesis viven ahora en components/AnamnesisForm.jsx)
 
-  // Estados Antropometría
-  const [antropometriaHistory, setAntropometriaHistory] = useState(initialAntropometriaHistory)
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  
   // Estado Global del Paciente (Para cálculos automáticos)
   const [pacienteData, setPacienteData] = useState({
     edad: '--',
@@ -144,23 +138,6 @@ export default function ExpedientePaciente() {
     actividad: 1.2,
     objetivo: 1.0 // 1.0 = Mantenimiento
   })
-  
-  // Estado del Formulario de Antropometría
-  const [formAntro, setFormAntro] = useState({
-    peso: '', talla: '',
-    c_cuello: '', c_torax: '', c_brazo_rel: '', c_brazo_con: '', c_cintura: '', c_abdomen: '', c_cadera: '', c_muslo: '', c_pantorrilla: '',
-    p_tricipital: '', p_bicipital: '', p_subescapular: '', p_suprailiaco: '', p_abdominal: '', p_muslo: '', p_pantorrilla: ''
-  })
-
-  // Cálculos Automáticos
-  const imcCalc = formAntro.peso && formAntro.talla 
-    ? (parseFloat(formAntro.peso) / Math.pow(parseFloat(formAntro.talla)/100, 2)).toFixed(1) : '--'
-  const iccCalc = formAntro.c_cintura && formAntro.c_cadera 
-    ? (parseFloat(formAntro.c_cintura) / parseFloat(formAntro.c_cadera)).toFixed(2) : '--'
-  
-  // Grasa y masa inventada como placeholder visual si hay peso (en la realidad usarías fórmula de Durnin/Womersley o Jackson/Pollock)
-  const grasaCalc = formAntro.peso && formAntro.p_tricipital ? '21.5' : '--'
-  const muscularCalc = formAntro.peso ? '34.2' : '--'
 
   const fetchProximaCita = useCallback(async () => {
     if (!id) return
@@ -460,33 +437,6 @@ export default function ExpedientePaciente() {
     { id: 'historial',  label: 'Historial Planes'  },
   ]
 
-  const handleGuardarMedicion = (e) => {
-    e.preventDefault()
-    const nuevaFila = {
-      id: Date.now(),
-      fecha: new Date().toISOString().split('T')[0],
-      peso: parseFloat(formAntro.peso) || '--',
-      talla: parseFloat(formAntro.talla) || '--',
-      cintura: parseFloat(formAntro.c_cintura) || '--',
-      cadera: parseFloat(formAntro.c_cadera) || '--',
-      grasa: grasaCalc !== '--' ? parseFloat(grasaCalc) : '--',
-      muscular: muscularCalc !== '--' ? parseFloat(muscularCalc) : '--',
-      imc: imcCalc
-    }
-    setAntropometriaHistory([nuevaFila, ...antropometriaHistory])
-    setPacienteData(prev => ({ ...prev, peso: nuevaFila.peso, altura: nuevaFila.talla }))
-    setIsModalOpen(false)
-    setFormAntro({
-      peso: '', talla: '',
-      c_cuello: '', c_torax: '', c_brazo_rel: '', c_brazo_con: '', c_cintura: '', c_abdomen: '', c_cadera: '', c_muslo: '', c_pantorrilla: '',
-      p_tricipital: '', p_bicipital: '', p_subescapular: '', p_suprailiaco: '', p_abdominal: '', p_muslo: '', p_pantorrilla: ''
-    })
-  }
-
-  const handleAntroChange = (e) => {
-    setFormAntro({ ...formAntro, [e.target.name]: e.target.value })
-  }
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
@@ -509,13 +459,11 @@ export default function ExpedientePaciente() {
     : 'Paciente'
 
   const ultimaMedidaFull = historialConsultas.length > 0 ? historialConsultas[historialConsultas.length - 1] : null
-  const pesoPrintReal = pacienteData.peso || formAntro.peso || ultimaMedidaFull?.peso || null
-  const tallaPrintReal = pacienteData.altura || formAntro.talla || ultimaMedidaFull?.talla || null
-  const imcPrintReal = imcCalc !== '--'
-    ? imcCalc
-    : (pesoPrintReal && tallaPrintReal && Number(tallaPrintReal) > 0
-      ? (Number(pesoPrintReal) / Math.pow(Number(tallaPrintReal) / 100, 2)).toFixed(1)
-      : '--')
+  const pesoPrintReal = pacienteData.peso || ultimaMedidaFull?.peso || null
+  const tallaPrintReal = pacienteData.altura || ultimaMedidaFull?.talla || null
+  const imcPrintReal = pesoPrintReal && tallaPrintReal && Number(tallaPrintReal) > 0
+    ? (Number(pesoPrintReal) / Math.pow(Number(tallaPrintReal) / 100, 2)).toFixed(1)
+    : '--'
 
   const datosTotalesDelPaciente = {
     pacienteId: id,
@@ -525,13 +473,12 @@ export default function ExpedientePaciente() {
     peso: pesoPrintReal,
     talla: tallaPrintReal,
     imc: imcPrintReal,
-    porcentajeGrasa: grasaCalc !== '--' ? grasaCalc : (ultimaMedidaFull?.porcentajeGrasa ?? '--'),
-    masaMuscular: muscularCalc !== '--' ? muscularCalc : (ultimaMedidaFull?.masaMuscular ?? '--'),
-    icc: iccCalc !== '--' ? iccCalc : (ultimaMedidaFull?.icc ?? '--'),
+    porcentajeGrasa: ultimaMedidaFull?.porcentajeGrasa ?? '--',
+    masaMuscular: ultimaMedidaFull?.masaMuscular ?? '--',
+    icc: ultimaMedidaFull?.icc ?? '--',
     fecha: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }),
     paciente,
     pacienteData,
-    formAntro,
     datosIsak: ultimaMedidaFull?.datosIsak || null,
     plan: ultimoPlan,
     historial: historialConsultas,
@@ -951,131 +898,6 @@ export default function ExpedientePaciente() {
         )}
 
       </div>
-
-      {/* ================================================================
-          MODAL: NUEVA MEDICIÓN ANTROPOMÉTRICA
-          ================================================================ */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
-            
-            {/* Header Modal */}
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white">
-              <div className="flex items-center gap-3">
-                <div className="bg-teal-100 p-2 rounded-lg text-teal-600">
-                  <Plus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900">Registrar Nueva Medición</h2>
-                  <p className="text-sm text-slate-500">Completa los campos necesarios. Los cálculos se harán automáticamente.</p>
-                </div>
-              </div>
-              <button onClick={() => setIsModalOpen(false)} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Body Modal (Form) */}
-            <div className="flex-1 overflow-y-auto p-6 bg-slate-50">
-              <form id="antroForm" onSubmit={handleGuardarMedicion} className="space-y-8">
-                
-                {/* Sección 1: Datos Generales */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-teal-500"></span> Datos Generales
-                  </h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Peso (kg) *</label>
-                      <input required name="peso" type="number" step="0.1" value={formAntro.peso} onChange={handleAntroChange} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Talla (cm) *</label>
-                      <input required name="talla" type="number" step="0.1" value={formAntro.talla} onChange={handleAntroChange} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">IMC Calc.</label>
-                      <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-bold text-slate-600">{imcCalc}</div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha</label>
-                      <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm text-slate-600">{new Date().toLocaleDateString()}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Sección 2: Circunferencias */}
-                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-blue-500"></span> Circunferencias (cm)
-                    </h3>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                      {[
-                        {label: 'Cuello', name: 'c_cuello'}, {label: 'Tórax', name: 'c_torax'},
-                        {label: 'Brazo Relajado', name: 'c_brazo_rel'}, {label: 'Brazo Contraído', name: 'c_brazo_con'},
-                        {label: 'Cintura', name: 'c_cintura'}, {label: 'Abdomen', name: 'c_abdomen'},
-                        {label: 'Cadera', name: 'c_cadera'}, {label: 'Muslo', name: 'c_muslo'},
-                        {label: 'Pantorrilla', name: 'c_pantorrilla'}
-                      ].map(field => (
-                        <div key={field.name}>
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">{field.label}</label>
-                          <input name={field.name} type="number" step="0.1" value={formAntro[field.name]} onChange={handleAntroChange} className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                        </div>
-                      ))}
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Índice C/C Calc.</label>
-                        <input name="icc" type="text" readOnly value={iccCalc} className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-sm font-bold text-slate-700 outline-none" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Sección 3: Pliegues Cutáneos */}
-                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-amber-500"></span> Pliegues Cutáneos (mm)
-                    </h3>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                      {[
-                        {label: 'Tricipital', name: 'p_tricipital'}, {label: 'Bicipital', name: 'p_bicipital'},
-                        {label: 'Subescapular', name: 'p_subescapular'}, {label: 'Suprailiaco', name: 'p_suprailiaco'},
-                        {label: 'Abdominal', name: 'p_abdominal'}, {label: 'Muslo', name: 'p_muslo'},
-                        {label: 'Pantorrilla', name: 'p_pantorrilla'}
-                      ].map(field => (
-                        <div key={field.name}>
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">{field.label}</label>
-                          <input name={field.name} type="number" step="0.1" value={formAntro[field.name]} onChange={handleAntroChange} className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Previsualización Composición */}
-                    <div className="mt-6 p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                      <p className="text-xs font-semibold text-slate-500 mb-2">PROYECCIÓN AUTOMÁTICA</p>
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-700">% Grasa: <span className="text-amber-600">{grasaCalc}</span></span>
-                        <span className="text-sm font-bold text-slate-700">Índice C/C: <span className="text-slate-900">{iccCalc}</span></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </form>
-            </div>
-
-            {/* Footer Modal */}
-            <div className="px-6 py-4 border-t border-slate-200 bg-white flex justify-end gap-3">
-              <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer">
-                Cancelar
-              </button>
-              <button type="submit" form="antroForm" className="flex items-center gap-2 bg-teal-600 text-white px-6 py-2.5 rounded-xl font-semibold text-sm hover:bg-teal-700 shadow-sm shadow-teal-200 transition-colors cursor-pointer">
-                <Check className="w-4 h-4" />
-                Guardar Ficha
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
 
       {/* ── Modal de Exportación de Dossier PDF ── */}
       {showExportModal && (

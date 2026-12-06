@@ -53,7 +53,10 @@ const STORAGE_KEY = 'nuvi_sustitutos_base'
 
 // ── Reglas nutricionales: clasificación por aporte calórico dominante (4/4/9) ──
 function clasificarAlimentoCatalogo(row) {
-  const pb = parseFloat(row.porcion_base) || 100
+  const nombre = String(row?.nombre || '').trim()
+  if (!nombre) return null
+  const pb = parseFloat(row?.porcion_base)
+  if (!Number.isFinite(pb) || pb <= 0) return null
   const prot100  = ((parseFloat(row.proteinas)     || 0) / pb) * 100
   const carb100  = ((parseFloat(row.carbohidratos) || 0) / pb) * 100
   const gras100  = ((parseFloat(row.grasas)        || 0) / pb) * 100
@@ -181,6 +184,7 @@ export default function ModalSustitutos({ isOpen, onClose, macroTargets = {}, ac
   const [form, setForm]                       = useState({ nombre: '', aporte: '', unidad: 'g', categoria: 'proteinas' })
   const [formError, setFormError]             = useState('')
   const [copiado, setCopiado]                 = useState(false)
+  const [copyError, setCopyError]             = useState(false)
 
   // Persistir base rápida/custom local en localStorage
   useEffect(() => {
@@ -282,11 +286,12 @@ export default function ModalSustitutos({ isOpen, onClose, macroTargets = {}, ac
   const combinedAlimentos = useMemo(() => {
     const result = { proteinas: [], carbohidratos: [], grasas: [] }
     for (const key of ['proteinas', 'carbohidratos', 'grasas']) {
-      const baseList = baseAlimentos?.[key] || []
-      const baseNames = new Set(baseList.map(a => a?.nombre?.trim().toLowerCase()).filter(Boolean))
-      const catList = (catalogoFoods?.[key] || []).filter(
-        c => !baseNames.has(c.nombre.trim().toLowerCase())
-      )
+      const baseList = (baseAlimentos?.[key] || []).filter(b => Number(b?.porcion_base ?? 100) > 0)
+      const baseNames = new Set(baseList.map(a => String(a?.nombre || '').trim().toLowerCase()).filter(Boolean))
+      const catList = (catalogoFoods?.[key] || []).filter(c => {
+        const cleanName = String(c?.nombre || '').trim().toLowerCase()
+        return Boolean(cleanName) && !baseNames.has(cleanName) && Number(c?.porcion_base) > 0
+      })
       result[key] = [
         ...baseList.map(b => ({
           ...b,
@@ -378,7 +383,7 @@ export default function ModalSustitutos({ isOpen, onClose, macroTargets = {}, ac
     setSeleccionados(prev => prev.filter(s => s !== id))
   }
 
-  const handleCopiar = () => {
+  const handleCopiar = async () => {
     const mealLabel = distribucion[selectedMeal]?.label || String(selectedMeal)
     const mealPct   = String(distribucion[selectedMeal]?.pct || 0)
     let texto = `\uD83D\uDD04 *Opciones de Sustitutos para ${mealLabel}*\n`
@@ -404,9 +409,20 @@ export default function ModalSustitutos({ isOpen, onClose, macroTargets = {}, ac
       texto += '_(Selecciona alimentos con el checkbox para exportar.)_'
     }
 
-    navigator.clipboard.writeText(texto)
-    setCopiado(true)
-    setTimeout(() => setCopiado(false), 2500)
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Portapapeles no disponible')
+      }
+      await navigator.clipboard.writeText(texto)
+      setCopyError(false)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 2500)
+    } catch (err) {
+      console.warn('No se pudo copiar al portapapeles:', err)
+      setCopiado(false)
+      setCopyError(true)
+      setTimeout(() => setCopyError(false), 3000)
+    }
   }
 
   // ── JSX ───────────────────────────────────────────────────────────────────
@@ -737,10 +753,14 @@ export default function ModalSustitutos({ isOpen, onClose, macroTargets = {}, ac
               type="button"
               onClick={handleCopiar}
               disabled={totalSeleccionados === 0}
-              className="flex items-center gap-2 bg-violet-600 text-white px-5 py-2.5 rounded-xl font-semibold text-sm hover:bg-violet-700 shadow-sm shadow-violet-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`flex items-center gap-2 text-white px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                copyError
+                  ? 'bg-red-600 hover:bg-red-700 shadow-red-200'
+                  : 'bg-violet-600 hover:bg-violet-700 shadow-violet-200'
+              }`}
             >
               {copiado ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
-              {copiado ? '¡Copiado!' : 'Copiar Sustitutos'}
+              {copyError ? 'Error al copiar' : copiado ? '¡Copiado!' : 'Copiar Sustitutos'}
             </button>
           </div>
         </div>

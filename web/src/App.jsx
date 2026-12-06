@@ -90,7 +90,6 @@ export default function App() {
   const [session,    setSession]    = useState(undefined)
   const [tenantInfo, setTenantInfo] = useState(undefined) // undefined = cargando, null = sin perfil, objeto = ok
   const [appLoading, setAppLoading] = useState(true)
-  const [authError,  setAuthError]  = useState(null)
 
   // Ref que indica si el tenant ya fue cargado correctamente al menos una vez.
   // Evita que TOKEN_REFRESHED (que Supabase dispara al recuperar el foco de la

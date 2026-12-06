@@ -1,10 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { 
   Calendar as CalendarIcon, 
   Clock, 
-  User, 
   ChevronLeft, 
   ChevronRight,
   CheckCircle2,
@@ -14,14 +13,16 @@ import {
   ChevronDown,
   Plus,
   X,
-  Trash2
+  Trash2,
+  RefreshCw
 } from 'lucide-react'
 
-export default function AgendaGlobal({ session, tenantName }) {
+export default function AgendaGlobal({ session }) {
   const [citas, setCitas] = useState([])
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [updating, setUpdating] = useState(null)
+  const [agendaError, setAgendaError] = useState(null)
   
   // ── Modal de Cita ──────────────────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -43,15 +44,7 @@ export default function AgendaGlobal({ session, tenantName }) {
   const location = useLocation()
   const navigate = useNavigate()
 
-  useEffect(() => {
-    if (location.state?.openNuevaCita) {
-      setIsModalOpen(true)
-      fetchPacientesList()
-      navigate(location.pathname, { replace: true, state: {} })
-    }
-  }, [location.state, navigate, location.pathname])
-
-  const fetchPacientesList = async () => {
+  const fetchPacientesList = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -63,10 +56,20 @@ export default function AgendaGlobal({ session, tenantName }) {
       setPacientesList(data || [])
     } catch (err) {
       console.error('Error cargando pacientes:', err)
+      setAgendaError(prev => prev || err?.message || 'No se pudo cargar la lista de pacientes.')
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    if (location.state?.openNuevaCita) {
+      setIsModalOpen(true)
+      fetchPacientesList()
+      navigate(location.pathname, { replace: true, state: {} })
+    }
+  }, [location.state, navigate, location.pathname, fetchPacientesList])
 
   const handleOpenModal = () => {
+    setAgendaError(null)
     fetchPacientesList()
     setIsModalOpen(true)
   }
@@ -74,6 +77,7 @@ export default function AgendaGlobal({ session, tenantName }) {
   const handleGuardarCita = async (e) => {
     e.preventDefault()
     setSaving(true)
+    setAgendaError(null)
 
     try {
       let pacienteId = formCita.paciente_id || null
@@ -84,14 +88,19 @@ export default function AgendaGlobal({ session, tenantName }) {
         if (!pacienteId) throw new Error('Debes seleccionar un paciente.')
       }
 
-      // tenant_id se extrae automáticamente con RPC o debemos pasarlo.
-      // Como no tenemos un tenantId en props fácilmente más allá de tenantName (aunque App lo tiene),
-      // pedimos a supabase los datos del tenant del usuario actual.
-      const { data: userData } = await supabase.from('profiles').select('tenant_id').eq('id', session.user.id).single()
+      const { data: userData, error: userError } = await supabase
+        .from('profiles')
+        .select('tenant_id')
+        .eq('id', session?.user?.id)
+        .single()
+
+      if (userError || !userData?.tenant_id) {
+        throw new Error(userError?.message || 'No se pudo identificar el consultorio del usuario.')
+      }
       
       const payload = {
         paciente_id: pacienteId,
-        tenant_id: userData?.tenant_id,
+        tenant_id: userData.tenant_id,
         nombre_contacto: formCita.tipoPaciente === 'prospecto' ? formCita.prospecto_nombre : null,
         telefono_contacto: formCita.tipoPaciente === 'prospecto' ? formCita.prospecto_telefono : null,
         fecha: formCita.fecha,
@@ -114,15 +123,16 @@ export default function AgendaGlobal({ session, tenantName }) {
       fetchCitas(selectedDate)
     } catch (err) {
       console.error('Error agendando:', err)
-      alert(err.message || 'Error al agendar la cita.')
+      setAgendaError(err.message || 'Error al agendar la cita.')
     } finally {
       setSaving(false)
     }
   }
 
   // ── Lista de Citas ──────────────────────────────────────────────────────────
-  const fetchCitas = async (date) => {
+  const fetchCitas = useCallback(async (date) => {
     setLoading(true)
+    setAgendaError(null)
     try {
       // Convertir a YYYY-MM-DD local
       const offset = date.getTimezoneOffset()
@@ -142,26 +152,29 @@ export default function AgendaGlobal({ session, tenantName }) {
       setCitas(data || [])
     } catch (err) {
       console.error('Error al cargar la agenda:', err)
+      setAgendaError(err?.message || 'Error al cargar las citas de la agenda.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     fetchCitas(selectedDate)
-  }, [selectedDate])
+  }, [selectedDate, fetchCitas])
 
   const handleEstadoChange = async (citaId, nuevoEstado) => {
     setUpdating(citaId)
+    setAgendaError(null)
     try {
       const { error } = await supabase
         .from('citas')
         .update({ estado: nuevoEstado })
         .eq('id', citaId)
       if (error) throw error
-      setCitas(citas.map(c => c.id === citaId ? { ...c, estado: nuevoEstado } : c))
+      setCitas(prev => prev.map(c => c.id === citaId ? { ...c, estado: nuevoEstado } : c))
     } catch (err) {
       console.error('Error al actualizar estado:', err)
+      setAgendaError(err?.message || 'No se pudo actualizar el estado de la cita.')
     } finally {
       setUpdating(null)
     }
@@ -169,14 +182,15 @@ export default function AgendaGlobal({ session, tenantName }) {
 
   const handleDeleteCita = async (cita) => {
     if (window.confirm('¿Estás seguro de que deseas borrar esta cita permanentemente?')) {
+      setAgendaError(null)
       try {
-        const { error } = await supabase.from('citas').delete().eq('id', cita.id);
-        if (error) throw error;
+        const { error } = await supabase.from('citas').delete().eq('id', cita.id)
+        if (error) throw error
         // Refrescar la vista
-        fetchCitas(selectedDate);
+        fetchCitas(selectedDate)
       } catch (err) {
-        console.error('Error al borrar la cita:', err);
-        alert('Hubo un error al borrar la cita.');
+        console.error('Error al borrar la cita:', err)
+        setAgendaError(err?.message || 'Hubo un error al borrar la cita.')
       }
     }
   }
@@ -246,6 +260,33 @@ export default function AgendaGlobal({ session, tenantName }) {
           </button>
         </div>
       </div>
+
+      {agendaError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{agendaError}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fetchCitas(selectedDate)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => setAgendaError(null)}
+              className="p-1.5 text-red-400 hover:text-red-600 rounded-lg cursor-pointer"
+              aria-label="Cerrar error"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden min-h-[400px]">
         {loading ? (

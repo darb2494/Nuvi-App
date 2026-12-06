@@ -1,11 +1,37 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Apple, Search, Plus, Edit2, X, Check, ChevronLeft, ChevronRight, Flame, Beef, Droplets, Wheat, Sprout } from 'lucide-react'
+import { Apple, Search, Plus, Edit2, X, Check, ChevronLeft, ChevronRight, Flame, Beef, Droplets, Wheat, Sprout, AlertCircle, RefreshCw, Lock } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
+
+const EMPTY_FORM = {
+  nombre: '',
+  porcion_base: 100,
+  calorias: '',
+  proteinas: '',
+  grasas: '',
+  carbohidratos: '',
+  fibra: '',
+}
+
+// Resumen de macros en chips de colores (a nivel de módulo para evitar desmontajes)
+function MacroChip({ value, unit = 'g', color = 'slate' }) {
+  const colors = {
+    orange:  'bg-orange-50 text-orange-700',
+    red:     'bg-red-50 text-red-700',
+    amber:   'bg-amber-50 text-amber-700',
+    lime:    'bg-lime-50 text-lime-700',
+    emerald: 'bg-emerald-50 text-emerald-700',
+    slate:   'bg-slate-100 text-slate-500',
+  }
+  return (
+    <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${colors[color] ?? colors.slate}`}>
+      {value != null ? `${value}${unit}` : '—'}
+    </span>
+  )
+}
 
 // ── Modal de Crear / Editar ───────────────────────────────────────────────────
 function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
-  const emptyForm = { nombre: '', porcion_base: 100, calorias: '', proteinas: '', grasas: '', carbohidratos: '', fibra: '' }
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
@@ -21,7 +47,7 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
         fibra:         alimento.fibra         ?? '',
       })
     } else {
-      setForm(emptyForm)
+      setForm(EMPTY_FORM)
     }
     setError(null)
   }, [alimento, isOpen])
@@ -42,6 +68,15 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!tenantId) {
+      setError('No se identificó el consultorio activo (tenant). Recarga la página e inténtalo de nuevo.')
+      return
+    }
+    if (alimento?.id && alimento.tenant_id == null) {
+      setError('Los alimentos de la Base INN son de solo lectura y no pueden modificarse.')
+      return
+    }
+
     setSaving(true)
     setError(null)
     try {
@@ -64,10 +99,13 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
           .from('alimentos')
           .update(payload)
           .eq('id', alimento.id)
+          .eq('tenant_id', tenantId)
           .select()
         if (error) throw error
-        // Llamamos onSaved con el primer resultado o con el objeto original + cambios
-        onSaved(data?.[0] ?? { ...alimento, ...payload })
+        if (!data || data.length === 0) {
+          throw new Error('No se pudo actualizar el alimento (sin permisos o no encontrado).')
+        }
+        onSaved(data[0], false)
       } else {
         // INSERT — el id lo genera la BD (DEFAULT nextval('alimentos_id_seq')).
         // Nunca enviamos id: null/undefined, porque anularía el DEFAULT.
@@ -80,7 +118,7 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
           .select()
           .single()
         if (error) throw error
-        onSaved(data)
+        onSaved(data, true)
       }
       onClose()
     } catch (err) {
@@ -198,18 +236,21 @@ function AlimentoModal({ isOpen, alimento, tenantId, onClose, onSaved }) {
 // ── Componente Principal ──────────────────────────────────────────────────────
 const PAGE_SIZE = 30
 
-export default function Alimentos({ session, tenantId }) {
+export default function Alimentos({ tenantId }) {
   const [alimentos, setAlimentos]   = useState([])
   const [total, setTotal]           = useState(0)
   const [page, setPage]             = useState(0)
   const [search, setSearch]         = useState('')
   const [loading, setLoading]       = useState(true)
+  const [fetchError, setFetchError] = useState(null)
   const [modalOpen, setModalOpen]   = useState(false)
   const [editing, setEditing]       = useState(null)
   const searchTimeout               = useRef(null)
+  const searchQueryRef              = useRef('')
 
   const fetchAlimentos = useCallback(async (searchTerm = '', currentPage = 0) => {
     setLoading(true)
+    setFetchError(null)
     try {
       let query = supabase
         .from('alimentos')
@@ -227,50 +268,41 @@ export default function Alimentos({ session, tenantId }) {
       setTotal(count || 0)
     } catch (err) {
       console.error('Error al cargar alimentos:', err)
+      setFetchError(err?.message || 'No se pudo cargar el banco de alimentos.')
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    fetchAlimentos(search, page)
+    fetchAlimentos(searchQueryRef.current, page)
   }, [page, fetchAlimentos])
+
+  useEffect(() => {
+    return () => clearTimeout(searchTimeout.current)
+  }, [])
 
   const handleSearchChange = (e) => {
     const val = e.target.value
     setSearch(val)
+    searchQueryRef.current = val
     setPage(0)
     clearTimeout(searchTimeout.current)
     searchTimeout.current = setTimeout(() => fetchAlimentos(val, 0), 300)
   }
 
-  const handleSaved = (saved) => {
+  const handleSaved = (saved, isNew) => {
     setAlimentos(prev => {
       const exists = prev.find(a => a.id === saved.id)
       if (exists) return prev.map(a => a.id === saved.id ? saved : a)
       return [saved, ...prev]
     })
-    setTotal(t => t + 1)
+    if (isNew) {
+      setTotal(t => t + 1)
+    }
   }
 
   const totalPages = Math.ceil(total / PAGE_SIZE)
-
-  // Resumen de macros en chips de colores
-  const MacroChip = ({ value, unit = 'g', color = 'slate' }) => {
-    const colors = {
-      orange:  'bg-orange-50 text-orange-700',
-      red:     'bg-red-50 text-red-700',
-      amber:   'bg-amber-50 text-amber-700',
-      lime:    'bg-lime-50 text-lime-700',
-      emerald: 'bg-emerald-50 text-emerald-700',
-      slate:   'bg-slate-100 text-slate-500',
-    }
-    return (
-      <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${colors[color] ?? colors.slate}`}>
-        {value != null ? `${value}${unit}` : '—'}
-      </span>
-    )
-  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500 pb-12">
@@ -308,12 +340,37 @@ export default function Alimentos({ session, tenantId }) {
           className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
         />
         {search && (
-          <button onClick={() => { setSearch(''); setPage(0); fetchAlimentos('', 0) }}
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer">
+          <button
+            onClick={() => {
+              setSearch('')
+              searchQueryRef.current = ''
+              setPage(0)
+              fetchAlimentos('', 0)
+            }}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
+
+      {/* ── Banner de Error Visible ───────────────────────────────────────── */}
+      {fetchError && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchAlimentos(search, page)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {/* ── Tabla ─────────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -396,13 +453,23 @@ export default function Alimentos({ session, tenantId }) {
                       <MacroChip value={item.fibra ?? 0} color="emerald" />
                     </td>
                     <td className="px-5 py-3 text-center">
-                      <button
-                        onClick={() => { setEditing(item); setModalOpen(true) }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 rounded-lg transition-all cursor-pointer"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        Editar
-                      </button>
+                      {item.tenant_id == null ? (
+                        <span
+                          title="Alimento base INN de solo lectura"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded-lg select-none"
+                        >
+                          <Lock className="w-3 h-3 text-slate-400" />
+                          Base INN
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => { setEditing(item); setModalOpen(true) }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 rounded-lg transition-all cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          Editar
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))

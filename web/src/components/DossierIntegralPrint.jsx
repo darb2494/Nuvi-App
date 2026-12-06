@@ -1,8 +1,12 @@
 import React, { forwardRef } from 'react'
 import {
   Utensils, Ruler, Dumbbell, TrendingUp, User, Compass, Calculator,
-  Phone, AtSign, Globe, Mail
+  Phone, AtSign, Globe, Mail, ArrowLeftRight
 } from 'lucide-react'
+import {
+  LISTA_INTERCAMBIOS_UCV_META,
+  LISTAS_INTERCAMBIOS_UCV,
+} from '../data/listaIntercambiosUCV'
 import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Legend,
   LineChart, Line
@@ -95,6 +99,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
     graficaCompCorp: true,
     planNutricional: true,
     incluirDietocalculo: false,
+    incluirListaIntercambiosUCV: false,
     graficaProgreso: true,
     tablasISAK: false,
     somatocarta: false,
@@ -127,6 +132,16 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
 
   const selectedDietocalculo = dietocalculo || activeConfig?.dietocalculoSeleccionado || patientData?.dietocalculo || null
   const showDietocalculo = Boolean(activeConfig?.incluirDietocalculo && selectedDietocalculo)
+  const showListaIntercambios = Boolean(activeConfig?.incluirListaIntercambiosUCV)
+  const hasPriorSections = Boolean(
+    (activeConfig.datosGenerales ?? activeConfig.basicos) ||
+    (activeConfig.graficaCompCorp ?? activeConfig.antropometria) ||
+    (activeConfig.planNutricional ?? activeConfig.plan) ||
+    showDietocalculo ||
+    (activeConfig.graficaProgreso ?? activeConfig.antropometria) ||
+    (activeConfig.tablasISAK ?? activeConfig.indices) ||
+    (activeConfig.somatocarta ?? activeConfig.indices)
+  )
 
   // Helper formateo estricto (nunca devuelve "0,0" por "" ni "Infinity")
   const fmt = (val, dec = 1) => {
@@ -1263,6 +1278,348 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             </section>
           )
         })()}
+
+        {/* ===================================================================
+            SECCIÓN 7: LISTA DE INTERCAMBIOS DE ALIMENTOS (UCV)
+            =================================================================== */}
+        {showListaIntercambios && (
+          <section className={`${hasPriorSections ? 'print:break-before-page page-break ' : ''}space-y-4`}>
+            {/* Encabezado limpio de la guía UCV */}
+            <div
+              className="no-break break-inside-avoid rounded-2xl border p-5 bg-white"
+              style={{ borderColor: softBorder, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+            >
+              <div className="flex items-center justify-between gap-3 border-b pb-2.5 mb-3" style={{ borderBottomColor: softBorder }}>
+                <div className="flex items-center gap-2">
+                  <ArrowLeftRight className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
+                  <div>
+                    <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
+                      Lista de Intercambios de Alimentos
+                    </h2>
+                    <p className="text-[10px] text-slate-500 font-medium">
+                      {LISTA_INTERCAMBIOS_UCV_META.subtitulo}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className="text-[9px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: softBg,
+                    color: primaryColor,
+                    border: `1px solid ${softBorder}`,
+                    WebkitPrintColorAdjust: 'exact',
+                    printColorAdjust: 'exact',
+                  }}
+                >
+                  6 Grupos · Guía Práctica
+                </span>
+              </div>
+
+              <ul className="space-y-1 text-[10px] text-slate-600 leading-relaxed">
+                {LISTA_INTERCAMBIOS_UCV_META.instruccionesUso.map((inst, idx) => (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <span className="font-black mt-0.5" style={{ color: primaryColor }}>•</span>
+                    <span>{inst}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Grupos 1 al 6 */}
+            <div className="space-y-5">
+              {LISTAS_INTERCAMBIOS_UCV.map((lista, listaIdx) => {
+                // Lista 2: columnas paralelas limpias para lectura rápida de las 40 hortalizas
+                const midpoint = lista.tipoTabla === 'lista_simple'
+                  ? Math.ceil((lista.alimentosSimples?.length || 0) / 2)
+                  : 0
+                const colLeft = lista.tipoTabla === 'lista_simple'
+                  ? (lista.alimentosSimples || []).slice(0, midpoint)
+                  : []
+                const colRight = lista.tipoTabla === 'lista_simple'
+                  ? (lista.alimentosSimples || []).slice(midpoint)
+                  : []
+
+                return (
+                  <div
+                    key={lista.id}
+                    className={`${listaIdx > 0 ? 'pt-1' : ''} space-y-2.5`}
+                  >
+                    {/* Cabecera del Grupo con color de marca del nutricionista */}
+                    <div
+                      className="rounded-xl px-4 py-2 flex items-center justify-between gap-3"
+                      style={{
+                        backgroundColor: primaryColor,
+                        borderColor: primaryColor,
+                        color: '#ffffff',
+                        WebkitPrintColorAdjust: 'exact',
+                        printColorAdjust: 'exact',
+                        breakAfter: 'avoid',
+                        pageBreakAfter: 'avoid',
+                      }}
+                    >
+                      <h3 className="text-xs font-black tracking-wider uppercase text-white">
+                        {lista.titulo}
+                      </h3>
+                      <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-white/20 text-white shrink-0">
+                        Grupo {lista.numero} de {LISTAS_INTERCAMBIOS_UCV.length}
+                      </span>
+                    </div>
+
+                    {/* Aporte nutricional resumen (Listas 2, 3, 4, 6) */}
+                    {lista.aporteResumen && (
+                      <div
+                        className="no-break break-inside-avoid rounded-xl px-3.5 py-2 text-[10px] text-slate-700 leading-relaxed border"
+                        style={{
+                          backgroundColor: softBg,
+                          borderColor: softBorder,
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      >
+                        {lista.aporteResumen}
+                      </div>
+                    )}
+
+                    {/* Tabla de aportes por subtipo (Listas 1 y 5) */}
+                    {lista.tablaAportes && (
+                      <div
+                        className="no-break break-inside-avoid border border-slate-200 rounded-xl overflow-hidden bg-white"
+                        style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+                      >
+                        {lista.aporteIntro && (
+                          <div
+                            className="px-3 py-1.5 text-[10px] font-bold border-b"
+                            style={{
+                              backgroundColor: softBg,
+                              borderBottomColor: softBorder,
+                              color: primaryColor,
+                              WebkitPrintColorAdjust: 'exact',
+                              printColorAdjust: 'exact',
+                            }}
+                          >
+                            {lista.aporteIntro}
+                          </div>
+                        )}
+                        <table className="w-full text-[10px] border-collapse">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              {lista.tablaAportes.headers.map((h, i) => (
+                                <th
+                                  key={h}
+                                  className={`py-1.5 px-2.5 font-extrabold uppercase tracking-wider ${
+                                    i === 0 ? 'text-left' : 'text-center'
+                                  }`}
+                                >
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {lista.tablaAportes.rows.map((row, rIdx) => (
+                              <tr
+                                key={rIdx}
+                                className={`border-b border-slate-100 last:border-b-0 ${
+                                  rIdx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
+                                }`}
+                              >
+                                {row.map((cell, cIdx) => (
+                                  <td
+                                    key={cIdx}
+                                    className={`py-1 px-2.5 ${
+                                      cIdx === 0 ? 'text-left font-semibold text-slate-800' : 'text-center text-slate-700 font-medium'
+                                    }`}
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Notas previas o medidas prácticas generales */}
+                    {Array.isArray(lista.notasPrevias) && lista.notasPrevias.length > 0 && (
+                      <p className="text-[10px] text-slate-600 italic px-1">
+                        {lista.notasPrevias.join(' ')}
+                      </p>
+                    )}
+
+                    {lista.medidaGeneralTitulo && (
+                      <div
+                        className="no-break break-inside-avoid rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[10px] text-slate-700"
+                        style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+                      >
+                        <p className="font-bold text-slate-800 mb-1">{lista.medidaGeneralTitulo}</p>
+                        <ul className="space-y-0.5 pl-1">
+                          {(lista.medidasGenerales || []).map((mg, mIdx) => (
+                            <li key={mIdx} className="flex items-start gap-1.5">
+                              <span className="font-bold" style={{ color: primaryColor }}>*</span>
+                              <span>{mg}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {lista.introTabla && (
+                      <p
+                        className="text-[10px] font-bold text-slate-700 px-1"
+                        style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+                      >
+                        {lista.introTabla}
+                      </p>
+                    )}
+
+                    {/* Tabla lista simple de 2 columnas (Lista 2: Hortalizas y Vegetales) */}
+                    {lista.tipoTabla === 'lista_simple' && (
+                      <div className="no-break break-inside-avoid border border-slate-200 rounded-xl overflow-hidden bg-white">
+                        <table className="w-full text-[10px] border-collapse">
+                          <thead>
+                            <tr
+                              className="border-b"
+                              style={{
+                                backgroundColor: softBg,
+                                borderBottomColor: softBorder,
+                                color: primaryColor,
+                                WebkitPrintColorAdjust: 'exact',
+                                printColorAdjust: 'exact',
+                              }}
+                            >
+                              <th colSpan={2} className="py-1.5 px-3 text-center font-black uppercase tracking-wider">
+                                ALIMENTO
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {colLeft.map((itemLeft, idx) => (
+                              <tr
+                                key={idx}
+                                className={`border-b border-slate-100 last:border-b-0 ${
+                                  idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
+                                }`}
+                              >
+                                <td className="py-1 px-3 text-slate-800 font-medium w-1/2 border-r border-slate-100">
+                                  {itemLeft}
+                                </td>
+                                <td className="py-1 px-3 text-slate-800 font-medium w-1/2">
+                                  {colRight[idx] || ''}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Tablas estándar agrupadas por subgrupos (Listas 1, 3, 4, 5, 6) */}
+                    {lista.tipoTabla === 'estandar' && Array.isArray(lista.subgrupos) && (
+                      <div className="space-y-2.5">
+                        {lista.subgrupos.map((sub) => {
+                          const isCompactSubgroup = (sub.items?.length || 0) <= 12
+                          return (
+                            <div
+                              key={sub.nombre}
+                              className={`${isCompactSubgroup ? 'no-break break-inside-avoid ' : ''}border border-slate-200 rounded-xl overflow-hidden bg-white`}
+                            >
+                              <table className="w-full text-[10px] border-collapse">
+                                <thead>
+                                  <tr
+                                    className="border-b"
+                                    style={{
+                                      backgroundColor: softBg,
+                                      borderBottomColor: softBorder,
+                                      color: primaryColor,
+                                      WebkitPrintColorAdjust: 'exact',
+                                      printColorAdjust: 'exact',
+                                    }}
+                                  >
+                                    <th className="py-1.5 px-3 text-left font-black uppercase tracking-wider w-[48%]">
+                                      {sub.nombre}
+                                    </th>
+                                    <th className="py-1.5 px-2.5 text-left font-black uppercase tracking-wider w-[38%]">
+                                      Medida Práctica
+                                    </th>
+                                    <th className="py-1.5 px-2.5 text-center font-black uppercase tracking-wider w-[14%]">
+                                      gramos / cc
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {sub.items.map((item, idx) => (
+                                    <tr
+                                      key={`${sub.nombre}-${idx}`}
+                                      className={`border-b border-slate-100 last:border-b-0 break-inside-avoid ${
+                                        idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
+                                      }`}
+                                    >
+                                      <td className="py-1 px-3 text-slate-800 font-medium align-top leading-snug">
+                                        {item.alimento}
+                                      </td>
+                                      <td className="py-1 px-2.5 text-slate-600 align-top leading-snug">
+                                        {item.medidaPractica}
+                                      </td>
+                                      <td className="py-1 px-2.5 text-center font-bold text-slate-800 align-top whitespace-nowrap">
+                                        {item.gramosCc}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {/* Notas aclaratorias del grupo */}
+                    {Array.isArray(lista.notas) && lista.notas.length > 0 && (
+                      <div className="no-break break-inside-avoid rounded-lg bg-amber-50/60 border border-amber-200/80 px-3 py-1.5 text-[9.5px] text-amber-900 space-y-0.5">
+                        {lista.notas.map((n, nIdx) => (
+                          <p key={nIdx} className="font-medium">{n}</p>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Tips nutricionales del grupo (Listas 3 y 4) */}
+                    {Array.isArray(lista.tipsNutricionales) && lista.tipsNutricionales.length > 0 && (
+                      <div
+                        className="no-break break-inside-avoid rounded-xl border px-3.5 py-2 text-[10px] text-slate-700"
+                        style={{
+                          backgroundColor: softBg,
+                          borderColor: softBorder,
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      >
+                        <p className="text-[9.5px] font-black uppercase tracking-wider underline mb-1" style={{ color: primaryColor }}>
+                          TIPS NUTRICIONALES
+                        </p>
+                        <ul className="space-y-0.5">
+                          {lista.tipsNutricionales.map((tip, tIdx) => (
+                            <li key={tIdx} className="flex items-start gap-1.5 leading-snug">
+                              <span className="font-black" style={{ color: primaryColor }}>*</span>
+                              <span>{tip}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Pie académico de fuente oficial UCV */}
+            <div className="no-break break-inside-avoid border-t border-slate-200 pt-2 text-[9px] text-slate-500 space-y-0.5">
+              {LISTA_INTERCAMBIOS_UCV_META.fuentes.map((f, fIdx) => (
+                <p key={fIdx}>{f}</p>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* ===================================================================
             BLOQUE DE VALIDACIÓN FINAL (SI posicionFirmaSello === 'final')

@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { X, Search, Loader2, Trash2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 
@@ -57,13 +58,28 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [isSearching, setIsSearching] = useState(false)
+  const [searchError, setSearchError] = useState(null)
   const [showDropdown, setShowDropdown] = useState(false)
+  const [dropdownRect, setDropdownRect] = useState(null)
   
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   
   const searchTimeoutRef = useRef(null)
   const searchContainerRef = useRef(null)
+  const dropdownRef = useRef(null)
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!searchContainerRef.current) return
+    const rect = searchContainerRef.current.getBoundingClientRect()
+    const availableBelow = Math.max(120, window.innerHeight - rect.bottom - 16)
+    setDropdownRect({
+      top: rect.bottom + 4,
+      left: rect.left,
+      width: rect.width,
+      maxHeight: Math.min(240, availableBelow),
+    })
+  }, [])
 
   useEffect(() => {
     if (isOpen) {
@@ -80,45 +96,70 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
       setQuery('')
       setResults([])
       setShowDropdown(false)
+      setSearchError(null)
       setError(null)
     }
+    return () => clearTimeout(searchTimeoutRef.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, receta?.id])
 
-  // Click outside to close dropdown
+  // Posicionar y cerrar al hacer clic fuera (tolerando portal en document.body)
   useEffect(() => {
+    if (!showDropdown) return
+    updateDropdownPosition()
+    const handleReposition = () => updateDropdownPosition()
     const handleClickOutside = (e) => {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target)) {
+      const inSearch = searchContainerRef.current?.contains(e.target)
+      const inDropdown = dropdownRef.current?.contains(e.target)
+      if (!inSearch && !inDropdown) {
         setShowDropdown(false)
       }
     }
+    window.addEventListener('scroll', handleReposition, true)
+    window.addEventListener('resize', handleReposition)
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+    return () => {
+      window.removeEventListener('scroll', handleReposition, true)
+      window.removeEventListener('resize', handleReposition)
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [showDropdown, results.length, updateDropdownPosition])
 
   if (!isOpen) return null
 
   const handleSearch = (val) => {
     setQuery(val)
+    setSearchError(null)
     clearTimeout(searchTimeoutRef.current)
     
     if (!val.trim()) {
       setResults([])
       setShowDropdown(false)
+      setIsSearching(false)
       return
     }
 
     searchTimeoutRef.current = setTimeout(async () => {
       setIsSearching(true)
-      const { data } = await supabase
-        .from('alimentos')
-        .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos, fibra')
-        .ilike('nombre', `%${val.trim()}%`)
-        .limit(8)
-      
-      setResults(data || [])
-      setShowDropdown(true)
-      setIsSearching(false)
+      setSearchError(null)
+      try {
+        const { data, error: searchDbError } = await supabase
+          .from('alimentos')
+          .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos, fibra')
+          .ilike('nombre', `%${val.trim()}%`)
+          .limit(8)
+        if (searchDbError) throw searchDbError
+        setResults(data || [])
+        setShowDropdown(true)
+        updateDropdownPosition()
+      } catch (err) {
+        console.error('Error buscando alimentos para receta:', err)
+        setSearchError(err?.message || 'Error al buscar alimentos. Intenta de nuevo.')
+        setResults([])
+        setShowDropdown(false)
+      } finally {
+        setIsSearching(false)
+      }
     }, 300)
   }
 
@@ -139,6 +180,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
     setIngredientes(prev => [...prev, newIng])
     setQuery('')
     setShowDropdown(false)
+    setSearchError(null)
     setResults([])
   }
 
@@ -157,18 +199,25 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
   const handleSave = async (e) => {
     e.preventDefault()
     if (!nombre.trim() || ingredientes.length === 0) return
+    if (!tenantId) {
+      setError('No se identificó el consultorio activo (tenant). Recarga la página e inténtalo de nuevo.')
+      return
+    }
 
     setSaving(true)
     setError(null)
 
     try {
-      const totals = calcRecipeTotals(ingredientes)
-      
-      // Limpiamos los campos temporales antes de guardar
+      // Garantizamos cantidades numéricas válidas antes de calcular y persistir
       const cleanIngredientes = ingredientes.map(ing => {
         const { _rowId, ...rest } = ing
-        return rest
+        return {
+          ...rest,
+          cantidad: Number(ing.cantidad) || 0,
+        }
       })
+
+      const totals = calcRecipeTotals(cleanIngredientes)
 
       const payload = {
         nombre: nombre.trim(),
@@ -187,6 +236,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
           .from('recetas')
           .update(payload)
           .eq('id', receta.id)
+          .eq('tenant_id', tenantId)
           .select()
         if (dbError) throw dbError
         if (!data || data.length === 0) {
@@ -280,7 +330,12 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                   type="text"
                   value={query}
                   onChange={(e) => handleSearch(e.target.value)}
-                  onFocus={() => { if(results.length > 0) setShowDropdown(true) }}
+                  onFocus={() => {
+                    if (results.length > 0) {
+                      setShowDropdown(true)
+                      updateDropdownPosition()
+                    }
+                  }}
                   placeholder="Buscar alimento para agregar…"
                   className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50 transition-all"
                 />
@@ -291,8 +346,24 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                 )}
               </div>
 
-              {showDropdown && results.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto">
+              {searchError && (
+                <p className="mt-1.5 text-xs text-red-600 font-medium">
+                  {searchError}
+                </p>
+              )}
+
+              {showDropdown && results.length > 0 && dropdownRect && createPortal(
+                <div
+                  ref={dropdownRef}
+                  style={{
+                    position: 'fixed',
+                    top: dropdownRect.top,
+                    left: dropdownRect.left,
+                    width: dropdownRect.width,
+                    maxHeight: dropdownRect.maxHeight,
+                  }}
+                  className="z-[9999] bg-white border border-slate-200 rounded-xl shadow-2xl overflow-y-auto"
+                >
                   {results.map((item) => (
                     <button
                       key={item.id}
@@ -304,7 +375,8 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                       <span className="text-xs font-semibold text-orange-600 whitespace-nowrap">{item.calorias ?? '—'} kcal / {item.porcion_base ?? 100}g</span>
                     </button>
                   ))}
-                </div>
+                </div>,
+                document.body
               )}
             </div>
 

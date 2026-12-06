@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { Search, Plus, Loader2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout, Trash2, Edit3, X } from 'lucide-react'
+import { Search, Plus, Loader2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout, Trash2, Edit3, AlertCircle, RefreshCw } from 'lucide-react'
 import ModalCrearReceta from '../components/ModalCrearReceta'
 
 export default function Recetas({ tenantId }) {
   const [recetas, setRecetas] = useState([])
   const [loading, setLoading] = useState(true)
+  const [fetchError, setFetchError] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [deleting, setDeleting] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -26,12 +27,9 @@ export default function Recetas({ tenantId }) {
     setRecetaEditando(null)
   }
 
-  useEffect(() => {
-    fetchRecetas()
-  }, [])
-
-  const fetchRecetas = async () => {
+  const fetchRecetas = useCallback(async () => {
     setLoading(true)
+    setFetchError(null)
     try {
       const { data, error } = await supabase
         .from('recetas')
@@ -42,22 +40,28 @@ export default function Recetas({ tenantId }) {
       setRecetas(data || [])
     } catch (err) {
       console.error('Error fetching recetas:', err)
+      setFetchError(err?.message || 'No se pudieron cargar las recetas.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    fetchRecetas()
+  }, [fetchRecetas])
 
   const handleDelete = async (id) => {
     if (!window.confirm('¿Estás seguro de eliminar esta receta? Esta acción no se puede deshacer.')) return
     
     setDeleting(id)
+    setFetchError(null)
     try {
       const { error } = await supabase.from('recetas').delete().eq('id', id)
       if (error) throw error
       setRecetas(prev => prev.filter(r => r.id !== id))
     } catch (err) {
       console.error('Error al eliminar:', err)
-      alert('Hubo un error al eliminar la receta.')
+      setFetchError(err?.message || 'Hubo un error al eliminar la receta.')
     } finally {
       setDeleting(null)
     }
@@ -112,6 +116,24 @@ export default function Recetas({ tenantId }) {
           />
         </div>
       </div>
+
+      {/* Banner de error visible */}
+      {fetchError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchRecetas}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {/* Grid de Recetas */}
       {loading ? (

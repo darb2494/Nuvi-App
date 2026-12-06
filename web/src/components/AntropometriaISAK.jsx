@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import {
   Save, FlaskConical, Ruler, Dumbbell, Activity,
-  ChevronDown, ChevronUp, Check, Info, BarChart2, Trash2, Printer, X, AlertTriangle
+  ChevronDown, ChevronUp, Check, Info, BarChart2, Printer, X, AlertTriangle
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import { supabase } from '../lib/supabaseClient'
@@ -594,11 +594,6 @@ export default function AntropometriaISAK({
     }
     setForm(prev => ({ ...prev, [name]: value }))
   }, [])
-
-  const handleLimpiar = useCallback(() => {
-    if (!window.confirm('¿Borrar los datos del formulario actual? (No borrará el historial guardado, solo limpiará la pantalla)')) return
-    setForm(buildInitialForm())
-  }, [buildInitialForm])
 
   const calc = useMemo(() => calcularISAK(form, pacienteSexo), [form, pacienteSexo])
 

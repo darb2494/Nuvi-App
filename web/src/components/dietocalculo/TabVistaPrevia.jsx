@@ -30,6 +30,7 @@ export default function TabVistaPrevia({
   onExportPDF,
 }) {
   const [copiado, setCopiado]         = useState(false)
+  const [copyError, setCopyError]     = useState(false)
   const [draftName, setDraftName]     = useState('')
   const [savedNotice, setSavedNotice] = useState(false)
 
@@ -47,7 +48,7 @@ export default function TabVistaPrevia({
     year: 'numeric',
   })
 
-  const handleCopiarWhatsApp = () => {
+  const handleCopiarWhatsApp = async () => {
     let txt = `📋 *PLAN DIETÉTICO SMAE${isExpedienteMode ? '' : ' (Nuvi Beta)'}*\n`
     if (isExpedienteMode && pacienteNombre) {
       txt += `👤 *Paciente:* ${pacienteNombre}\n`
@@ -84,9 +85,20 @@ export default function TabVistaPrevia({
       })
     }
 
-    navigator.clipboard?.writeText(txt)
-    setCopiado(true)
-    setTimeout(() => setCopiado(false), 2500)
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Portapapeles no disponible')
+      }
+      await navigator.clipboard.writeText(txt)
+      setCopyError(false)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 2500)
+    } catch (err) {
+      console.warn('No se pudo copiar resumen al portapapeles:', err)
+      setCopiado(false)
+      setCopyError(true)
+      setTimeout(() => setCopyError(false), 3000)
+    }
   }
 
   const handleSave = (e) => {
@@ -113,10 +125,14 @@ export default function TabVistaPrevia({
             <button
               type="button"
               onClick={handleCopiarWhatsApp}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
+              className={`flex items-center gap-2 px-4 py-2 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer ${
+                copyError
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
             >
               {copiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              {copiado ? '¡Resumen Copiado!' : 'Copiar Resumen para WhatsApp'}
+              {copyError ? 'Error al copiar' : copiado ? '¡Resumen Copiado!' : 'Copiar Resumen para WhatsApp'}
             </button>
             <button
               type="button"

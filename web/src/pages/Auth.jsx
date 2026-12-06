@@ -164,8 +164,10 @@ export default function Auth() {
   const [clinicName,  setClinicName]  = useState('')
 
   // Estado UI
-  const [loading,  setLoading]  = useState(false)
-  const [feedback, setFeedback] = useState({ type: null, message: null })
+  const [loading,      setLoading]      = useState(false)
+  const [resetLoading, setResetLoading] = useState(false)
+  const [legalModal,   setLegalModal]   = useState(null) // 'terms' | 'privacy' | null
+  const [feedback,     setFeedback]     = useState({ type: null, message: null })
 
   // ── Limpiar formulario al cambiar modo
   const switchMode = (newMode) => {
@@ -175,6 +177,37 @@ export default function Auth() {
     setFullName('')
     setClinicName('')
     setFeedback({ type: null, message: null })
+  }
+
+  // ── RECUPERACIÓN DE CONTRASEÑA ──────────────────────────────────────────────
+  const handleResetPassword = async () => {
+    const cleanEmail = email.trim()
+    if (!cleanEmail) {
+      setFeedback({
+        type: 'error',
+        message: 'Ingresa tu correo electrónico en el campo superior para enviarte el enlace de recuperación.'
+      })
+      return
+    }
+    setResetLoading(true)
+    setFeedback({ type: null, message: null })
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: window.location.origin
+      })
+      if (error) {
+        setFeedback({ type: 'error', message: error.message || 'No se pudo enviar el correo de recuperación.' })
+      } else {
+        setFeedback({
+          type: 'success',
+          message: `Enviamos un enlace de recuperación a ${cleanEmail}. Revisa tu bandeja de entrada o spam.`
+        })
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', message: err?.message || 'Error al solicitar recuperación de contraseña.' })
+    } finally {
+      setResetLoading(false)
+    }
   }
 
   // ── LOGIN ────────────────────────────────────────────────────────────────────
@@ -234,7 +267,8 @@ export default function Auth() {
     try {
       const [firstName, ...rest] = fullName.trim().split(' ')
       const lastName   = rest.join(' ')
-      const uniqueSlug = `${generateSlug(clinicName)}-${Date.now().toString(36)}`
+      const baseSlug   = (generateSlug(clinicName) || 'clinica').replace(/^-+|-+$/g, '') || 'clinica'
+      const uniqueSlug = `${baseSlug}-${Date.now().toString(36)}`
 
       // ── Paso 1: Generar UUID en el cliente ───────────────────────────────
       // crypto.randomUUID() es nativo en todos los browsers modernos y Node 14+.
@@ -447,13 +481,11 @@ export default function Auth() {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  className="text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors cursor-pointer"
-                  onClick={() => {
-                    // TODO: implementar recuperación de contraseña
-                    alert('Función de recuperación de contraseña próximamente.')
-                  }}
+                  disabled={resetLoading || loading}
+                  className="text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors cursor-pointer disabled:opacity-50"
+                  onClick={handleResetPassword}
                 >
-                  ¿Olvidaste tu contraseña?
+                  {resetLoading ? 'Enviando enlace...' : '¿Olvidaste tu contraseña?'}
                 </button>
               </div>
 
@@ -533,13 +565,21 @@ export default function Auth() {
               {/* Términos */}
               <p className="text-xs text-slate-500 text-center leading-relaxed">
                 Al registrarte, aceptas nuestros{' '}
-                <a href="#" className="text-teal-600 underline underline-offset-2 hover:text-teal-700">
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('terms')}
+                  className="text-teal-600 underline underline-offset-2 hover:text-teal-700 cursor-pointer"
+                >
                   Términos de Servicio
-                </a>{' '}
+                </button>{' '}
                 y{' '}
-                <a href="#" className="text-teal-600 underline underline-offset-2 hover:text-teal-700">
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('privacy')}
+                  className="text-teal-600 underline underline-offset-2 hover:text-teal-700 cursor-pointer"
+                >
                   Política de Privacidad
-                </a>.
+                </button>.
               </p>
 
               <button
@@ -585,6 +625,68 @@ export default function Auth() {
           </div>
         </div>
       </div>
+
+      {/* ── Modal Legal (Términos de Servicio / Política de Privacidad) ───── */}
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">
+                {legalModal === 'terms' ? 'Términos de Servicio' : 'Política de Privacidad'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-semibold px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="p-6 text-sm text-slate-600 space-y-3 max-h-[60vh] overflow-y-auto leading-relaxed">
+              {legalModal === 'terms' ? (
+                <>
+                  <p>
+                    <strong>Nuvi Health Technologies</strong> provee herramientas de software clínico para nutricionistas y consultorios debidamente acreditados.
+                  </p>
+                  <p>
+                    El profesional es el único responsable de la interpretación diagnóstica, prescripción dietética y atención clínica brindada a sus pacientes.
+                  </p>
+                  <p>
+                    El acceso a la plataforma se mantiene por clínica (tenant) bajo credenciales privadas e intransferibles. El uso indebido o automatizado no autorizado podrá derivar en la suspensión de la cuenta.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Los datos clínicos, antropométricos y personales registrados en <strong>Nuvi</strong> se almacenan de forma aislada por consultorio mediante aislamiento multi-tenant (Row Level Security) y transmisión cifrada HTTPS.
+                  </p>
+                  <p>
+                    <strong>Nuvi</strong> no vende, alquila ni comparte información de pacientes con terceros para fines comerciales o publicitarios.
+                  </p>
+                  <p>
+                    El titular del consultorio conserva el control de los registros de sus pacientes y puede exportarlos o eliminarlos en cualquier momento conforme a la normativa de protección de datos aplicable.
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

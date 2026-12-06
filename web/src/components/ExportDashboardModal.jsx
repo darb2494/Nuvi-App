@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   X, FileDown, User, BarChart2, Utensils, TrendingUp, Ruler, Compass,
   Calculator, Sparkles, ShieldCheck, Layers, CheckCircle2, AlertCircle,
-  Loader2, FileText, Palette, ChevronDown, ChevronUp, Check, PenTool, Stamp
+  Loader2, FileText, Palette, ChevronDown, ChevronUp, Check, PenTool, Stamp,
+  ArrowLeftRight
 } from 'lucide-react'
 import {
   PDF_COLOR_PALETTES,
@@ -17,17 +18,18 @@ import {
 
 // ── Configuración por defecto del Dossier ────────────────────────────────────
 const BASE_DEFAULT_CONFIG = {
-  datosGenerales:      true,
-  graficaCompCorp:     true,
-  planNutricional:     true,
-  incluirDietocalculo: false,
-  graficaProgreso:     true,
-  tablasISAK:          false,
-  somatocarta:         false,
+  datosGenerales:            true,
+  graficaCompCorp:           true,
+  planNutricional:           true,
+  incluirDietocalculo:       false,
+  incluirListaIntercambiosUCV: false,
+  graficaProgreso:           true,
+  tablasISAK:                false,
+  somatocarta:               false,
 }
 
 // ── Mapa hacia las claves que usa DossierIntegralPrint ───────────────────────
-export function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null, themeConfig = DEFAULT_THEME_CONFIG) {
+function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null, themeConfig = DEFAULT_THEME_CONFIG) {
   const hasSelectedDieto = Boolean(exportConfig.incluirDietocalculo && dietocalculoSeleccionado)
   return {
     // Claves legado que ya consume DossierIntegralPrint
@@ -35,11 +37,12 @@ export function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null
     plan:          Boolean(exportConfig.planNutricional),
     antropometria: Boolean(exportConfig.datosGenerales || exportConfig.graficaCompCorp),
     indices:       Boolean(exportConfig.tablasISAK || exportConfig.somatocarta),
-    // Claves granulares + Dietocálculo SMAE + Tema / Marca
+    // Claves granulares + Dietocálculo SMAE + Lista Intercambios UCV + Tema / Marca
     ...exportConfig,
-    incluirDietocalculo:      hasSelectedDieto,
-    dietocalculoId:           hasSelectedDieto ? (dietocalculoSeleccionado?.id || null) : null,
-    dietocalculoSeleccionado: hasSelectedDieto ? dietocalculoSeleccionado : null,
+    incluirDietocalculo:         hasSelectedDieto,
+    dietocalculoId:              hasSelectedDieto ? (dietocalculoSeleccionado?.id || null) : null,
+    dietocalculoSeleccionado:    hasSelectedDieto ? dietocalculoSeleccionado : null,
+    incluirListaIntercambiosUCV: Boolean(exportConfig.incluirListaIntercambiosUCV),
     themeConfig: {
       colorPrimario:      normalizeHexColor(themeConfig?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
       estiloEncabezado:   themeConfig?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
@@ -352,33 +355,36 @@ export default function ExportDashboardModal({
     userTouchedDietoRef.current = true
     if (presetId === 'paciente') {
       setConfig({
-        datosGenerales:      true,
-        graficaCompCorp:     true,
-        planNutricional:     true,
-        incluirDietocalculo: hasDietocalculo,
-        graficaProgreso:     true,
-        tablasISAK:          false,
-        somatocarta:         false,
+        datosGenerales:              true,
+        graficaCompCorp:             true,
+        planNutricional:             true,
+        incluirDietocalculo:         hasDietocalculo,
+        incluirListaIntercambiosUCV: false,
+        graficaProgreso:             true,
+        tablasISAK:                  false,
+        somatocarta:                 false,
       })
     } else if (presetId === 'alimentacion') {
       setConfig({
-        datosGenerales:      true,
-        graficaCompCorp:     false,
-        planNutricional:     true,
-        incluirDietocalculo: hasDietocalculo,
-        graficaProgreso:     false,
-        tablasISAK:          false,
-        somatocarta:         false,
+        datosGenerales:              true,
+        graficaCompCorp:             false,
+        planNutricional:             true,
+        incluirDietocalculo:         hasDietocalculo,
+        incluirListaIntercambiosUCV: true,
+        graficaProgreso:             false,
+        tablasISAK:                  false,
+        somatocarta:                 false,
       })
     } else if (presetId === 'completo') {
       setConfig({
-        datosGenerales:      true,
-        graficaCompCorp:     true,
-        planNutricional:     true,
-        incluirDietocalculo: hasDietocalculo,
-        graficaProgreso:     true,
-        tablasISAK:          true,
-        somatocarta:         true,
+        datosGenerales:              true,
+        graficaCompCorp:             true,
+        planNutricional:             true,
+        incluirDietocalculo:         hasDietocalculo,
+        incluirListaIntercambiosUCV: true,
+        graficaProgreso:             true,
+        tablasISAK:                  true,
+        somatocarta:                 true,
       })
     }
   }
@@ -389,6 +395,7 @@ export default function ExportDashboardModal({
       config.graficaCompCorp &&
       config.planNutricional &&
       config.incluirDietocalculo === hasDietocalculo &&
+      !config.incluirListaIntercambiosUCV &&
       config.graficaProgreso &&
       !config.tablasISAK &&
       !config.somatocarta
@@ -399,6 +406,7 @@ export default function ExportDashboardModal({
       !config.graficaCompCorp &&
       config.planNutricional &&
       config.incluirDietocalculo === hasDietocalculo &&
+      config.incluirListaIntercambiosUCV &&
       !config.graficaProgreso &&
       !config.tablasISAK &&
       !config.somatocarta
@@ -409,6 +417,7 @@ export default function ExportDashboardModal({
       config.graficaCompCorp &&
       config.planNutricional &&
       config.incluirDietocalculo === hasDietocalculo &&
+      config.incluirListaIntercambiosUCV &&
       config.graficaProgreso &&
       config.tablasISAK &&
       config.somatocarta
@@ -422,6 +431,7 @@ export default function ExportDashboardModal({
     config.graficaCompCorp,
     config.planNutricional,
     config.incluirDietocalculo && Boolean(selectedDietocalculo),
+    config.incluirListaIntercambiosUCV,
     config.graficaProgreso,
     config.tablasISAK,
     config.somatocarta,
@@ -613,6 +623,36 @@ export default function ExportDashboardModal({
     })
   }
 
+  if (config.incluirListaIntercambiosUCV) {
+    previewPages.push({
+      key: 'intercambios-ucv',
+      title: 'Lista de Intercambios de Alimentos',
+      tag: '6 Listas',
+      render: () => (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            {['1. Lácteos / 2. Vegetales', '3. Frutas / 4. Almidones'].map(lbl => (
+              <div key={lbl} className="border rounded overflow-hidden" style={{ borderColor: softBorder }}>
+                <div className="h-2.5 px-1 flex items-center" style={{ backgroundColor: primaryColor }}>
+                  <span className="text-[6px] font-bold text-white truncate">{lbl}</span>
+                </div>
+                <div className="p-1 space-y-0.5 bg-white">
+                  <div className="h-1 w-full bg-slate-200 rounded" />
+                  <div className="h-1 w-5/6 bg-slate-100 rounded" />
+                  <div className="h-1 w-4/5 bg-slate-200 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-[8px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/80 text-slate-500">
+            <span>Medidas prácticas y gramajes (g / cc)</span>
+            <span className="font-bold" style={{ color: primaryColor }}>Pág. 2–10</span>
+          </div>
+        </div>
+      ),
+    })
+  }
+
   const estimatedPages = previewPages.length
   const credenciales = buildCredencialesLinea(perfilProfesional)
   const hasFirma = Boolean(perfilProfesional?.firma_url)
@@ -714,7 +754,7 @@ export default function ExportDashboardModal({
                   <span className={`text-[10px] mt-1 leading-tight ${
                     activePreset === 'alimentacion' ? 'text-teal-50' : 'text-slate-400'
                   }`}>
-                    Datos base, menú y SMAE
+                    Datos base, menú, SMAE e intercambios
                   </span>
                 </button>
 
@@ -731,7 +771,7 @@ export default function ExportDashboardModal({
                   <span className={`text-[10px] mt-1 leading-tight ${
                     activePreset === 'completo' ? 'text-slate-300' : 'text-slate-400'
                   }`}>
-                    Todo incluyendo tablas ISAK
+                    Todo incluyendo ISAK e intercambios
                   </span>
                 </button>
               </div>
@@ -1003,6 +1043,19 @@ export default function ExportDashboardModal({
                     </div>
                   )}
                 </SectionCard>
+
+                <SectionCard
+                  icon={ArrowLeftRight}
+                  title="Lista de Intercambios de Alimentos"
+                  description="Guía de porciones y medidas caseras para sustituir alimentos"
+                  checked={Boolean(config.incluirListaIntercambiosUCV)}
+                  onChange={setKey('incluirListaIntercambiosUCV')}
+                  badge={
+                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                      6 grupos
+                    </span>
+                  }
+                />
               </div>
             </div>
 

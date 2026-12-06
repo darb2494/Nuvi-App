@@ -1,12 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Search, Plus, MoreVertical, Edit2, FileText, X, Trash2 } from 'lucide-react'
+import { Search, Plus, Edit2, FileText, X, Trash2, AlertCircle, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { GENERO_OPTIONS, normalizeGenero } from '../lib/genero'
 
-export default function Pacientes({ session, tenantName }) {
+export default function Pacientes() {
   const [pacientes, setPacientes] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingPatientId, setEditingPatientId] = useState(null)
@@ -34,31 +35,11 @@ export default function Pacientes({ session, tenantName }) {
   const [errorMsg, setErrorMsg] = useState('')
 
   // ── Cargar Pacientes ───────────────────────────────────────────────────────
-  const fetchPacientes = async () => {
+  const fetchPacientes = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
-      // En nuestro esquema, los pacientes están en public.profiles con role = 'paciente'
-      // RLS ya filtra automáticamente por tenant_id
-      const { data, error } = await supabase
-        .from('profiles')
-        .select(`
-          id,
-          first_name,
-          last_name,
-          phone,
-          created_at,
-          datos_personales!inner (
-            fecha_nacimiento,
-            genero
-          )
-        `)
-        .eq('role', 'paciente')
-        .ilike('first_name', `%${searchTerm}%`)
-        .order('created_at', { ascending: false })
-
-      // Nota: Si datos_personales no está creado aún, la query anterior fallará por el !inner.
-      // Haremos una consulta más segura a profiles solamente por ahora.
-      
+      // RLS filtra automáticamente por tenant_id
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
         .select('id, first_name, last_name, phone, created_at')
@@ -70,10 +51,11 @@ export default function Pacientes({ session, tenantName }) {
       setPacientes(profilesData || [])
     } catch (err) {
       console.error('Error al cargar pacientes:', err)
+      setLoadError(err?.message || 'No se pudieron cargar los pacientes.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [searchTerm])
 
   useEffect(() => {
     // Implementamos un pequeño debounce para la búsqueda
@@ -81,7 +63,7 @@ export default function Pacientes({ session, tenantName }) {
       fetchPacientes()
     }, 300)
     return () => clearTimeout(timer)
-  }, [searchTerm])
+  }, [fetchPacientes])
 
   // ── Crear o Editar Paciente ─────────────────────────────────────────────────────────
   const handleSubmit = async (e) => {
@@ -108,7 +90,7 @@ export default function Pacientes({ session, tenantName }) {
       } else {
         // CREAR NUEVO PACIENTE
         // Llamamos a la función RPC SECURITY DEFINER que creamos
-        const { data, error } = await supabase.rpc('fn_crear_paciente_offline', {
+        const { error } = await supabase.rpc('fn_crear_paciente_offline', {
           p_nombre: formData.nombre,
           p_apellidos: formData.apellidos,
           p_email: formData.correo,
@@ -229,6 +211,23 @@ export default function Pacientes({ session, tenantName }) {
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </div>
+
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-red-700 font-medium">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchPacientes}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {/* ── Tabla de Pacientes ────────────────────────────────────────────── */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">

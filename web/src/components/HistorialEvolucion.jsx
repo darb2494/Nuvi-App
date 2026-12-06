@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { TrendingDown, TrendingUp, Activity, Scale, Dumbbell, User, Info, Printer, X, FileText } from 'lucide-react'
+import { TrendingDown, TrendingUp, Activity, Scale, Dumbbell, User, Info, Printer, FileText } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from './DossierIntegralPrint'
 import ExportDashboardModal from './ExportDashboardModal'

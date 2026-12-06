@@ -87,7 +87,7 @@ function calcEntryMacros(entry) {
 }
 
 // ── Componente: Panel de Calculadora de Requerimientos ───────────────────────
-function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, loadedParams }) {
+function CalculatorPanel({ setTargets, pacienteData, onParamsChange, loadedParams }) {
   const [expanded, setExpanded] = useState(false)
   
   // Estado solo para lo que sí controla la UI de este panel
@@ -570,7 +570,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
   return (
     <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sticky top-0 z-10 mb-6 backdrop-blur-md bg-white/90">
       <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-        {macros.map(({ key, label, value, target, unit, color, icon: Icon, isWater }) => {
+        {macros.map(({ label, value, target, unit, color, icon: Icon, isWater }) => {
           if (isWater) {
             const liters = target ? (target / 1000).toFixed(1) : 0
             const vasos = target ? Math.round(target / 250) : 0
@@ -630,7 +630,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
 }
 
 // ── Componente: Buscador de Alimentos y Recetas ──────────────────────────────
-function AlimentoBuscador({ mealKey, onAdd, onAddMultiple, colorKey, tenantId }) {
+function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
   const [searchMode, setSearchMode] = useState('alimentos') // 'alimentos' | 'recetas'
   const [query, setQuery]         = useState('')
   const [results, setResults]     = useState([])
@@ -1262,9 +1262,21 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
   const [recetaModal, setRecetaModal] = useState({ open: false, mealKey: null, items: [], totals: {} })
   const [comprasModalOpen, setComprasModalOpen] = useState(false)
   const [sustitutosModalOpen, setSustitutosModalOpen] = useState(false)
+  const [openDropdownId, setOpenDropdownId] = useState(null)
   const [toastMsg, setToastMsg]   = useState(null)
   const [toastType, setToastType] = useState('success') // 'success' | 'error'
   const [macroTargets, setMacroTargets]   = useState({ calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0, agua_ml: 0 })
+
+  useEffect(() => {
+    if (!openDropdownId) return
+    const handleClickOutside = (e) => {
+      if (!e.target?.closest?.(`[data-menu-dropdown="${openDropdownId}"]`)) {
+        setOpenDropdownId(null)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [openDropdownId])
   // Ref para acceder a los parámetros internos del CalculatorPanel (fórmula y macrosConfig)
   const calculatorParamsRef = useRef({
     formula: 'mifflin',
@@ -1657,32 +1669,54 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteData, pl
               >
                 {menu.nombre}
               </div>
-              <div className="pr-2 relative">
-                <button 
-                  className={`p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity ${
+              <div className="pr-2 relative" data-menu-dropdown={menu.id}>
+                <button
+                  type="button"
+                  aria-label={`Opciones de ${menu.nombre}`}
+                  aria-expanded={openDropdownId === menu.id}
+                  className={`p-1.5 rounded-lg transition-opacity cursor-pointer ${
+                    openDropdownId === menu.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                  } ${
                     isActive ? 'hover:bg-teal-50 text-teal-600' : 'hover:bg-slate-100 text-slate-400'
                   }`}
                   onClick={(e) => {
                     e.stopPropagation()
-                    const dropdown = document.getElementById(`dropdown-${menu.id}`)
-                    dropdown.classList.toggle('hidden')
+                    setOpenDropdownId(prev => (prev === menu.id ? null : menu.id))
                   }}
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
 
-                {/* Simple Context Menu */}
-                <div id={`dropdown-${menu.id}`} className="hidden absolute right-0 top-full mt-1 w-40 bg-white border border-slate-200 shadow-xl rounded-xl overflow-hidden z-[100]">
-                  <button onClick={() => { document.getElementById(`dropdown-${menu.id}`).classList.add('hidden'); handleRenameMenu(menu.id, menu.nombre) }} className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"><Edit2 className="w-3.5 h-3.5"/> Renombrar</button>
-                  <button onClick={() => { document.getElementById(`dropdown-${menu.id}`).classList.add('hidden'); handleDuplicateMenu(menu.id) }} className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"><Copy className="w-3.5 h-3.5"/> Duplicar</button>
-                  <button 
-                    onClick={() => { document.getElementById(`dropdown-${menu.id}`).classList.add('hidden'); handleDeleteMenu(menu.id) }} 
-                    disabled={menus.length <= 1}
-                    className={`w-full text-left px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${menus.length <= 1 ? 'text-slate-300 cursor-not-allowed' : 'text-red-600 hover:bg-red-50'}`}
+                {/* Context Menu controlado por estado React */}
+                {openDropdownId === menu.id && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-0 top-full mt-1 w-40 bg-white border border-slate-200 shadow-xl rounded-xl overflow-hidden z-[100]"
                   >
-                    <Trash2 className="w-3.5 h-3.5"/> Eliminar
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDropdownId(null); handleRenameMenu(menu.id, menu.nombre) }}
+                      className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5"/> Renombrar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDropdownId(null); handleDuplicateMenu(menu.id) }}
+                      className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5"/> Duplicar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDropdownId(null); handleDeleteMenu(menu.id) }}
+                      disabled={menus.length <= 1}
+                      className={`w-full text-left px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${menus.length <= 1 ? 'text-slate-300 cursor-not-allowed' : 'text-red-600 hover:bg-red-50 cursor-pointer'}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5"/> Eliminar
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )

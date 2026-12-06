@@ -3,7 +3,7 @@ import { X, ShoppingCart, Copy, FileDown, MessageCircle, Check } from 'lucide-re
 import { jsPDF } from 'jspdf'
 
 // ── Algoritmo de agrupación defensivo (Multi-Menú) ──────────────────────────
-export function generarListaCompras(menus, activeBlocks, multipliers) {
+function generarListaCompras(menus, activeBlocks, multipliers) {
   const lista = {}
 
   try {
