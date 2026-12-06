@@ -16,6 +16,8 @@ import CitasPaciente from './CitasPaciente'
 import HistorialEvolucion from '../components/HistorialEvolucion'
 import AntropometriaISAK from '../components/AntropometriaISAK'
 import ExportDashboardModal from '../components/ExportDashboardModal'
+import AnamnesisForm from '../components/AnamnesisForm'
+import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
 
 // ── Datos Falsos ─────────────────────────────────────────────────────────────
 const weightData = [
@@ -61,16 +63,7 @@ export default function ExpedientePaciente() {
     setActiveTab('plan')
   }
 
-  // Estados Acordeones de Anamnesis
-  const [anamnesisSections, setAnamnesisSections] = useState({
-    clinicos: true,
-    estiloVida: true,
-    alimentacion: true
-  })
-
-  const toggleSection = (section) => {
-    setAnamnesisSections(prev => ({ ...prev, [section]: !prev[section] }))
-  }
+  // (Los acordeones y el estado del formulario de Anamnesis viven ahora en components/AnamnesisForm.jsx)
 
   // Estados Antropometría
   const [antropometriaHistory, setAntropometriaHistory] = useState(initialAntropometriaHistory)
@@ -79,7 +72,7 @@ export default function ExpedientePaciente() {
   // Estado Global del Paciente (Para cálculos automáticos)
   const [pacienteData, setPacienteData] = useState({
     edad: 28,
-    sexo: 'M',
+    sexo: GENERO_DEFAULT, // valor canónico de datos_personales.genero (ver lib/genero.js)
     peso: '',
     altura: '',
     objetivo: 1.0 // 1.0 = Mantenimiento
@@ -142,7 +135,7 @@ export default function ExpedientePaciente() {
 
         // Calcular datos reales
         let calcEdad = '--';
-        let calcSexo = 'prefiero_no_decir';
+        let calcSexo = GENERO_DEFAULT;
 
         if (dp) {
           if (dp.fecha_nacimiento) {
@@ -158,7 +151,7 @@ export default function ExpedientePaciente() {
              }
           }
           if (dp.genero) {
-            calcSexo = dp.genero;
+            calcSexo = normalizeGenero(dp.genero);
           }
         }
 
@@ -318,7 +311,7 @@ export default function ExpedientePaciente() {
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2 text-sm text-slate-500">
               <div className="flex items-center gap-1.5">
                 <User className="w-4 h-4 text-slate-400" /> 
-                {pacienteData.edad !== '--' ? `${pacienteData.edad} años` : 'Edad N/A'}, {pacienteData.sexo === 'M' || pacienteData.sexo === 'masculino' ? 'Masculino' : pacienteData.sexo === 'femenino' ? 'Femenino' : 'Otro'}
+                {pacienteData.edad !== '--' ? `${pacienteData.edad} años` : 'Edad N/A'}, {generoLabel(pacienteData.sexo)}
               </div>
               <div className="flex items-center gap-1.5"><Phone className="w-4 h-4 text-slate-400" /> {paciente.phone || 'Sin teléfono'}</div>
               <div className="flex items-center gap-1.5"><Calendar className="w-4 h-4 text-slate-400" /> Registrado el {new Date(paciente.created_at).toLocaleDateString()}</div>
@@ -460,308 +453,19 @@ export default function ExpedientePaciente() {
         {/* ================================================================
             PESTAÑA: ANAMNESIS (MEJORADA Y AMPLIADA)
             ================================================================ */}
-        {activeTab === 'anamnesis' && (
-          <div className="space-y-4 animate-in slide-in-from-bottom-2 fade-in duration-300 max-w-4xl mx-auto">
-            
-            {/* Acordeón 0: Datos Base y Objetivo */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden p-6 mb-4">
-              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-                <Target className="w-5 h-5 text-teal-600" /> Datos Base y Objetivo
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">Edad / Sexo</label>
-                  <div className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 font-medium">
-                    {pacienteData.edad} años, {pacienteData.sexo === 'M' ? 'Masculino' : 'Femenino'}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">Peso / Altura Actual</label>
-                  <div className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 font-medium">
-                    {pacienteData.peso} kg / {pacienteData.altura} cm
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">Objetivo del Paciente</label>
-                  <select 
-                    value={pacienteData.objetivo}
-                    onChange={(e) => setPacienteData(prev => ({ ...prev, objetivo: parseFloat(e.target.value) }))}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors"
-                  >
-                    <option value={0.8}>Pérdida agresiva (-20%)</option>
-                    <option value={0.9}>Pérdida ligera (-10%)</option>
-                    <option value={1.0}>Mantenimiento (0%)</option>
-                    <option value={1.1}>Volumen ligero (+10%)</option>
-                    <option value={1.2}>Volumen (+20%)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Acordeón 1: Antecedentes Médicos */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <button 
-                onClick={() => toggleSection('clinicos')}
-                className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center text-teal-600">
-                    <Activity className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900">1. Antecedentes Clínicos y Patologías</h3>
-                </div>
-                {anamnesisSections.clinicos ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-              </button>
-              
-              {anamnesisSections.clinicos && (
-                <div className="p-6 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-3">Patologías Diagnosticadas</label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                      {[
-                        'Hipertensión Arterial', 'Diabetes (Tipo 1/2)', 
-                        'Hipotiroidismo', 'Resistencia a Insulina',
-                        'Dislipidemia (Col/Trig)', 'Síndrome de Ovarios Pol. (SOP)',
-                        'Hígado Graso (EHGNA)', 'Gastritis / Reflujo',
-                        'Estreñimiento Crónico', 'TCA'
-                      ].map((item) => (
-                        <label key={item} className="flex items-start gap-2 text-sm text-slate-600 cursor-pointer hover:text-teal-700">
-                          <input type="checkbox" className="mt-1 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer" />
-                          <span className="leading-tight">{item}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Otras Patologías</label>
-                      <input type="text" placeholder="Ej. Asma, Artritis..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors" />
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Antecedentes Patológicos Familiares</label>
-                      <textarea rows="2" placeholder="Ej. Padre con Hipertensión, Madre con Diabetes..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Cirugías Previas</label>
-                      <input type="text" placeholder="Ej. Apendicectomía (2018), Bypass gástrico..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Medicamentos Actuales</label>
-                      <textarea rows="2" placeholder="Ej. Eutirox 50mcg, Metformina 850mg..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Suplementos y Vitaminas</label>
-                      <textarea rows="2" placeholder="Ej. Omega 3, Magnesio, Proteína Whey..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Acordeón 2: Estilo de Vida y Factores Psicosociales */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <button 
-                onClick={() => toggleSection('estiloVida')}
-                className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600">
-                    <User className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900">2. Estilo de Vida y Psicosocial</h3>
-                </div>
-                {anamnesisSections.estiloVida ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-              </button>
-
-              {anamnesisSections.estiloVida && (
-                <div className="p-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1">Nivel de Actividad Física</label>
-                    <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                      <option>Sedentario (Casi sin ejercicio)</option>
-                      <option>Ligeramente Activo (1-3 días/sem)</option>
-                      <option>Moderadamente Activo (3-5 días/sem)</option>
-                      <option>Muy Activo (6-7 días o atletas)</option>
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Calidad de Sueño</label>
-                      <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                        <option>Buena</option>
-                        <option>Regular (intermitente)</option>
-                        <option>Mala (insomnio)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Horas/noche</label>
-                      <input type="number" placeholder="Ej. 7" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1">Consumo de Alcohol</label>
-                    <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                      <option>Nunca</option>
-                      <option>Ocasional (1-2 veces/mes)</option>
-                      <option>Frecuente (fines de semana)</option>
-                      <option>Diario</option>
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Tabaquismo</label>
-                      <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                        <option>No fumador</option>
-                        <option>Ex-fumador</option>
-                        <option>Fumador activo</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Estrés (1-10)</label>
-                      <input type="number" min="1" max="10" placeholder="Nivel" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                    </div>
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Consumo de Café</label>
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                        <input type="checkbox" className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer" />
-                        <span className="font-medium">Toma Café</span>
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input type="number" min="0" placeholder="0" className="w-16 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                        <span className="text-sm text-slate-600">Tazas al día</span>
-                      </div>
-                      <div className="flex-1 w-full">
-                        <input type="text" placeholder="¿Cómo lo toma? (Ej. con azúcar, leche entera...)" className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Acordeón 3: Hábitos y Conducta Alimentaria */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <button 
-                onClick={() => toggleSection('alimentacion')}
-                className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-600">
-                    <Scale className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900">3. Hábitos y Conducta Alimentaria</h3>
-                </div>
-                {anamnesisSections.alimentacion ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-              </button>
-
-              {anamnesisSections.alimentacion && (
-                <div className="p-6 border-t border-slate-200 space-y-6">
-                  
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Comidas al día</label>
-                      <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                        <option>1-2 comidas</option>
-                        <option>3 comidas</option>
-                        <option>4-5 comidas (con snacks)</option>
-                        <option>Más de 5</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Frec. Comidas fuera de casa</label>
-                      <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                        <option>Casi nunca</option>
-                        <option>1-2 veces por semana</option>
-                        <option>Frecuentemente (3+ veces)</option>
-                        <option>Todos los días</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Ayuno intermitente</label>
-                      <select className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none">
-                        <option>No practica</option>
-                        <option>Sí (12 horas)</option>
-                        <option>Sí (14-16 horas)</option>
-                        <option>Sí (Más de 16 horas)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Consumo Hídrico</label>
-                      <input type="text" placeholder="Ej. 1.5 Litros al día" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Preferencias Alimentarias</label>
-                      <textarea rows="2" placeholder="Ej. Le encantan los lácteos, prefiere comida salada..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Rechazos / Alergias / Intolerancias</label>
-                      <textarea rows="2" placeholder="Ej. Alergia al maní, intolerancia a la lactosa, no le gusta el brócoli..." className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1 flex items-center gap-2">
-                      Ansiedad / Antojos
-                      <span className="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">Conductual</span>
-                    </label>
-                    <textarea rows="2" placeholder="¿En qué horario suele tener atracones o antojos? ¿Dulce o salado?" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none transition-colors"></textarea>
-                  </div>
-
-                  {/* Recordatorio 24 horas */}
-                  <div className="mt-6">
-                    <label className="block text-sm font-semibold text-slate-700 mb-3">Recordatorio de 24 horas</label>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
-                      <table className="w-full text-left border-collapse text-sm bg-white">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-slate-600 bg-slate-50">
-                            <th className="px-4 py-3 font-semibold whitespace-nowrap w-48">Toma / Horario</th>
-                            <th className="px-4 py-3 font-semibold whitespace-nowrap min-w-[200px]">Alimentos y Preparación</th>
-                            <th className="px-4 py-3 font-semibold whitespace-nowrap min-w-[150px]">Cantidad / Porción Estimada</th>
-                            <th className="px-4 py-3 font-semibold whitespace-nowrap min-w-[200px]">Lugar / Observaciones</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {['Desayuno', 'Media Mañana', 'Almuerzo / Comida', 'Merienda / Tarde', 'Cena'].map((toma) => (
-                            <tr key={toma}>
-                              <td className="px-4 py-2 align-top">
-                                <div className="font-medium text-slate-800 mb-1">{toma}</div>
-                                <input type="time" className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs focus:ring-teal-500 focus:border-teal-500 outline-none" />
-                              </td>
-                              <td className="px-4 py-2 align-top">
-                                <textarea rows="2" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none" placeholder="Ej. Huevos revueltos..."></textarea>
-                              </td>
-                              <td className="px-4 py-2 align-top">
-                                <textarea rows="2" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none" placeholder="Ej. 2 unidades..."></textarea>
-                              </td>
-                              <td className="px-4 py-2 align-top">
-                                <textarea rows="2" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:ring-teal-500 focus:border-teal-500 outline-none resize-none" placeholder="En casa, con apuro..."></textarea>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                </div>
-              )}
-            </div>
-
-            {/* Acción de Guardado */}
-            <div className="flex justify-end pt-4 pb-8">
-              <button className="flex items-center gap-2 bg-teal-600 text-white px-8 py-3 rounded-xl font-semibold text-sm hover:bg-teal-700 shadow-sm shadow-teal-200 transition-colors cursor-pointer">
-                <Save className="w-4 h-4" />
-                Guardar Anamnesis Completa
-              </button>
-            </div>
-
-          </div>
-        )}
+        {/* Se mantiene montado (oculto) para conservar borradores al cambiar de pestaña;
+            al montar, AnamnesisForm rehidrata todos los datos guardados desde Supabase. */}
+        <div className={activeTab === 'anamnesis' ? '' : 'hidden'}>
+          <AnamnesisForm
+            pacienteId={id}
+            tenantId={paciente?.tenant_id}
+            anamnesisId={anamnesisId}
+            pacienteData={pacienteData}
+            onAnamnesisCreated={(newId) => setAnamnesisId(newId)}
+            onGeneroSaved={(g) => setPacienteData(prev => ({ ...prev, sexo: g }))}
+            onObjetivoChange={(obj) => setPacienteData(prev => ({ ...prev, objetivo: obj }))}
+          />
+        </div>
 
         {/* ================================================================
             PESTAÑA: ANTROPOMETRÍA ISAK

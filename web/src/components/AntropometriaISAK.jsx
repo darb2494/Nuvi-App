@@ -6,6 +6,7 @@ import {
 import { useReactToPrint } from 'react-to-print'
 import { supabase } from '../lib/supabaseClient'
 import ReporteISAKPrint from './ReporteISAKPrint'
+import { esMasculino } from '../lib/genero'
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ZAxis, ReferenceLine
@@ -214,7 +215,7 @@ function calcularISAK(f, propsSexo) {
   if (talla > 0 && dHumero > 0 && dFemur > 0)
     masaOsea = 3.02 * Math.pow(talla * talla * (dHumero / 100) * (dFemur / 100) * 400, 0.712)
 
-  const esSexoM = sexo === 'masculino' || sexo === 'M'
+  const esSexoM = esMasculino(sexo)
   const sexoNum = esSexoM ? 1 : 0
   let masaMuscular = 0
   if (tallaCm > 0 && brazoCorregido > 0 && musloCorregido > 0 && piernaCorregida > 0) {

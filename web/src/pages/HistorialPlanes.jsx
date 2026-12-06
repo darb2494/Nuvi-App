@@ -8,6 +8,7 @@ import { useReactToPrint } from 'react-to-print'
 import ModalListaCompras from '../components/ModalListaCompras'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
 import ExportDashboardModal from '../components/ExportDashboardModal'
+import { normalizeGenero } from '../lib/genero'
 
 // ── Mapeo de bloques a etiquetas legibles ──────────────────────────────────────
 const MEAL_LABELS = {
@@ -466,7 +467,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
     pacienteId,
     nombre: pacienteNombre,
     edad: pacienteData?.edad || '--',
-    sexo: pacienteData?.sexo || 'M',
+    sexo: normalizeGenero(pacienteData?.sexo),
     peso: pacienteData?.peso || 70,
     talla: pacienteData?.altura || 170,
     fecha: formatFecha(planParaExportar.fecha_creacion),

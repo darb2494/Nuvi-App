@@ -2,31 +2,56 @@ import { useState, useEffect, useRef } from 'react'
 import { X, Search, Loader2, Trash2, Bookmark, Flame, Beef, Droplets, Wheat } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 
+// ── Macros que se calculan por ingrediente y se suman en la receta ──────────────
+// Para integrar un nuevo macro (ej. 'fibra' en la Fase 2) basta con añadirlo aquí:
+// calcMacros y calcRecipeTotals lo recorren automáticamente.
+const MACRO_KEYS = ['calorias', 'proteinas', 'grasas', 'carbohidratos']
+
+// Lee el valor por porción_base de un ingrediente, tolerando ambos formatos guardados:
+// 'calorias' (recetas creadas desde Mis Recetas) o '_calorias' (guardadas desde el Plan).
+const readBaseValue = (ing, key) => parseFloat(ing[`_${key}`] ?? ing[key]) || 0
+
 // ── Cálculo de macros de un alimento ajustado por cantidad ──────────────────────
 function calcMacros(item) {
   const ratio = (parseFloat(item.cantidad) || 0) / (parseFloat(item.porcion_base) || 100)
-  return {
-    calorias:      Math.round((item.calorias || 0) * ratio * 10) / 10,
-    proteinas:     Math.round((item.proteinas || 0) * ratio * 10) / 10,
-    grasas:        Math.round((item.grasas || 0) * ratio * 10) / 10,
-    carbohidratos: Math.round((item.carbohidratos || 0) * ratio * 10) / 10,
-  }
+  return Object.fromEntries(
+    MACRO_KEYS.map(key => [key, Math.round(readBaseValue(item, key) * ratio * 10) / 10])
+  )
 }
 
 // ── Suma los macros totales de los ingredientes ────────────────────────────────
 function calcRecipeTotals(ingredientes) {
+  const zero = Object.fromEntries(MACRO_KEYS.map(key => [key, 0]))
   return ingredientes.reduce((acc, ing) => {
     const m = calcMacros(ing)
-    return {
-      calorias:      acc.calorias + m.calorias,
-      proteinas:     acc.proteinas + m.proteinas,
-      grasas:        acc.grasas + m.grasas,
-      carbohidratos: acc.carbohidratos + m.carbohidratos,
-    }
-  }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0 })
+    return Object.fromEntries(MACRO_KEYS.map(key => [key, acc[key] + m[key]]))
+  }, zero)
 }
 
-export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId }) {
+// ── Convierte un ingrediente guardado al formato de edición (id de fila + macros canónicos) ──
+function toEditableIngredient(ing) {
+  const editable = { ...ing }
+  MACRO_KEYS.forEach(key => {
+    editable[key] = readBaseValue(ing, key)
+    delete editable[`_${key}`]
+  })
+  delete editable.macros // se recalcula siempre a partir de cantidad × macros base
+  delete editable.tipo
+  return {
+    ...editable,
+    _rowId: crypto.randomUUID(),
+    cantidad: parseFloat(ing.cantidad) || parseFloat(ing.porcion_base) || 100,
+    porcion_base: parseFloat(ing.porcion_base) || 100,
+  }
+}
+
+/**
+ * Modal para crear o editar una receta.
+ *  - Sin `receta`: modo creación (INSERT).
+ *  - Con `receta`: modo edición (UPDATE por id, sin duplicar) con nombre, tipo e ingredientes precargados.
+ */
+export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId, receta = null }) {
+  const isEdit = !!receta?.id
   const [nombre, setNombre] = useState('')
   const [tipoComida, setTipoComida] = useState('desayuno')
   const [ingredientes, setIngredientes] = useState([])
@@ -44,14 +69,23 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId 
 
   useEffect(() => {
     if (isOpen) {
-      setNombre('')
-      setTipoComida('desayuno')
-      setIngredientes([])
+      if (receta) {
+        // Modo edición: precarga nombre, tipo de comida e ingredientes con sus cantidades
+        setNombre(receta.nombre || '')
+        setTipoComida(receta.tipo_comida || 'desayuno')
+        setIngredientes((receta.ingredientes || []).map(toEditableIngredient))
+      } else {
+        setNombre('')
+        setTipoComida('desayuno')
+        setIngredientes([])
+      }
       setQuery('')
       setResults([])
+      setShowDropdown(false)
       setError(null)
     }
-  }, [isOpen])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, receta?.id])
 
   // Click outside to close dropdown
   useEffect(() => {
@@ -145,13 +179,27 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId 
         proteinas: totals.proteinas,
         grasas: totals.grasas,
         carbohidratos: totals.carbohidratos,
-        tenant_id: tenantId
       }
 
-      const { error: dbError } = await supabase.from('recetas').insert(payload)
-      if (dbError) throw dbError
-      
-      onSuccess()
+      if (isEdit) {
+        // UPDATE por id: no duplica la receta. El tenant_id original no se modifica.
+        const { data, error: dbError } = await supabase
+          .from('recetas')
+          .update(payload)
+          .eq('id', receta.id)
+          .select()
+        if (dbError) throw dbError
+        if (!data || data.length === 0) {
+          throw new Error('No se pudo actualizar la receta (sin permisos o ya no existe). Recarga la página e inténtalo de nuevo.')
+        }
+        onSuccess(data[0])
+      } else {
+        const { error: dbError } = await supabase
+          .from('recetas')
+          .insert({ ...payload, tenant_id: tenantId })
+        if (dbError) throw dbError
+        onSuccess()
+      }
     } catch (err) {
       console.error(err)
       setError(err.message || 'Error al guardar la receta')
@@ -173,8 +221,8 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId 
               <Bookmark className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Nueva Receta</h2>
-              <p className="text-xs text-slate-500">Crea una plantilla reutilizable de alimentos</p>
+              <h2 className="text-lg font-bold text-slate-900">{isEdit ? 'Editar Receta' : 'Nueva Receta'}</h2>
+              <p className="text-xs text-slate-500">{isEdit ? 'Modifica nombre, ingredientes y porciones' : 'Crea una plantilla reutilizable de alimentos'}</p>
             </div>
           </div>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer">
@@ -214,6 +262,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId 
                 <option value="almuerzo">Almuerzo</option>
                 <option value="merienda_1">Merienda Tarde 1</option>
                 <option value="merienda_2">Merienda Tarde 2</option>
+                <option value="merienda">Merienda (general)</option>
                 <option value="cena">Cena</option>
                 <option value="merienda_noche">Merienda Nocturna</option>
               </select>
@@ -349,7 +398,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId 
               className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2 rounded-xl font-semibold text-sm hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Guardando...' : 'Crear Receta'}
+              {saving ? 'Guardando...' : (isEdit ? 'Guardar Cambios' : 'Crear Receta')}
             </button>
           </div>
         </div>

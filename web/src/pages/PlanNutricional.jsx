@@ -6,6 +6,7 @@ import {
 import { supabase } from '../lib/supabaseClient'
 import ModalListaCompras from '../components/ModalListaCompras'
 import ModalSustitutos from '../components/ModalSustitutos'
+import { esMasculino } from '../lib/genero'
 
 // ── Configuración de comidas (Maestro) ──────────────────────────────────────────
 const MEAL_CONFIG_MASTER = [
@@ -124,7 +125,7 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
   const pesoPaciente = parseFloat(pacienteData?.peso) || 70
   const altura = parseFloat(pacienteData?.altura) || 170
   const edad = parseFloat(pacienteData?.edad) || 30
-  const sexo = pacienteData?.sexo || 'M'
+  const esHombre = esMasculino(pacienteData?.sexo) // acepta 'M', 'masculino', 'Masculino', etc.
   const actividad = parseFloat(pacienteData?.actividad) || 1.2
   const objetivo = parseFloat(pacienteData?.objetivo) || 1.0
 
@@ -135,9 +136,9 @@ function CalculatorPanel({ targets, setTargets, pacienteData, onParamsChange, lo
     let tmb = 0
     if (uiParams.formula === 'mifflin') {
       tmb = (10 * pesoPaciente) + (6.25 * altura) - (5 * edad)
-      tmb += (sexo === 'M') ? 5 : -161
+      tmb += esHombre ? 5 : -161
     } else {
-      if (sexo === 'M') {
+      if (esHombre) {
         tmb = 66.5 + (13.75 * pesoPaciente) + (5.003 * altura) - (6.75 * edad)
       } else {
         tmb = 655.1 + (9.563 * pesoPaciente) + (1.850 * altura) - (4.676 * edad)

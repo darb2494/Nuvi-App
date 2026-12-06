@@ -7,6 +7,7 @@ import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line
 } from 'recharts'
+import { generoLabel } from '../lib/genero'
 
 const printStyles = `
   @media print {
@@ -226,7 +227,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config }, ref) => {
               <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Edad / Sexo</span>
                 <span className="font-bold text-slate-800 text-sm print:text-black">
-                  {patientData.edad !== '--' ? `${patientData.edad} años` : 'N/A'} · {patientData.sexo === 'M' || patientData.sexo === 'masculino' ? 'Masc.' : 'Fem.'}
+                  {patientData.edad !== '--' ? `${patientData.edad} años` : 'N/A'} · {generoLabel(patientData.sexo)}
                 </span>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">

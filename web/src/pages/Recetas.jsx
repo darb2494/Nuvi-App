@@ -9,6 +9,22 @@ export default function Recetas({ tenantId }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [deleting, setDeleting] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [recetaEditando, setRecetaEditando] = useState(null)
+
+  const handleOpenCreate = () => {
+    setRecetaEditando(null)
+    setIsModalOpen(true)
+  }
+
+  const handleOpenEdit = (receta) => {
+    setRecetaEditando(receta)
+    setIsModalOpen(true)
+  }
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false)
+    setRecetaEditando(null)
+  }
 
   useEffect(() => {
     fetchRecetas()
@@ -57,7 +73,10 @@ export default function Recetas({ tenantId }) {
     media_manana: 'bg-orange-100 text-orange-700',
     almuerzo: 'bg-teal-100 text-teal-700',
     merienda: 'bg-emerald-100 text-emerald-700',
-    cena: 'bg-indigo-100 text-indigo-700'
+    merienda_1: 'bg-emerald-100 text-emerald-700',
+    merienda_2: 'bg-emerald-100 text-emerald-700',
+    cena: 'bg-indigo-100 text-indigo-700',
+    merienda_noche: 'bg-indigo-100 text-indigo-700',
   }
 
   return (
@@ -71,7 +90,7 @@ export default function Recetas({ tenantId }) {
         </div>
         
         <button 
-          onClick={() => setIsModalOpen(true)}
+          onClick={handleOpenCreate}
           className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl font-semibold transition-all shadow-sm"
         >
           <Plus className="w-5 h-5" />
@@ -120,14 +139,23 @@ export default function Recetas({ tenantId }) {
                       {receta.tipo_comida.replace('_', ' ')}
                     </span>
                     
-                    <button 
-                      onClick={() => handleDelete(receta.id)}
-                      disabled={deleting === receta.id}
-                      className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
-                      title="Eliminar receta"
-                    >
-                      {deleting === receta.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                    </button>
+                    <div className="flex items-center gap-1 sm:opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button 
+                        onClick={() => handleOpenEdit(receta)}
+                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                        title="Editar receta"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button 
+                        onClick={() => handleDelete(receta.id)}
+                        disabled={deleting === receta.id}
+                        className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Eliminar receta"
+                      >
+                        {deleting === receta.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   <h3 className="text-lg font-bold text-slate-900 leading-tight mb-2 line-clamp-2">
@@ -165,11 +193,17 @@ export default function Recetas({ tenantId }) {
 
       <ModalCrearReceta
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseModal}
         tenantId={tenantId}
-        onSuccess={() => {
-          setIsModalOpen(false)
-          fetchRecetas()
+        receta={recetaEditando}
+        onSuccess={(updated) => {
+          if (recetaEditando && updated) {
+            // Edición: actualiza la tarjeta en pantalla sin duplicar ni recargar toda la lista
+            setRecetas(prev => prev.map(r => (r.id === updated.id ? { ...r, ...updated } : r)))
+          } else {
+            fetchRecetas()
+          }
+          handleCloseModal()
         }}
       />
     </div>

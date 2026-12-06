@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Search, Plus, MoreVertical, Edit2, FileText, X, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
+import { GENERO_OPTIONS, normalizeGenero } from '../lib/genero'
 
 export default function Pacientes({ session, tenantName }) {
   const [pacientes, setPacientes] = useState([])
@@ -166,7 +167,7 @@ export default function Pacientes({ session, tenantName }) {
           setFormData(prev => ({
             ...prev,
             fecha_nacimiento: dp.fecha_nacimiento ? dp.fecha_nacimiento.split('T')[0] : '', // Asegurar formato YYYY-MM-DD
-            sexo: dp.genero || 'prefiero_no_decir'
+            sexo: normalizeGenero(dp.genero)
           }))
         }
       }
@@ -376,10 +377,7 @@ export default function Pacientes({ session, tenantName }) {
                   value={formData.sexo} onChange={e => setFormData({...formData, sexo: e.target.value})}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-slate-700"
                 >
-                  <option value="masculino">Masculino</option>
-                  <option value="femenino">Femenino</option>
-                  <option value="otro">Otro</option>
-                  <option value="prefiero_no_decir">Prefiero no decir</option>
+                  {GENERO_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
 
