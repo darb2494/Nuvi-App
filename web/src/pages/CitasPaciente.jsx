@@ -165,9 +165,11 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
         ) : (
           <div className="divide-y divide-slate-100">
             {citas.map((cita) => {
-              // Reconstruimos la fecha localmente para visualización
-              const citaDate = new Date(`${cita.fecha}T${cita.hora}`)
-              const isFuture = citaDate > now && cita.estado === 'Agendada'
+              // Reconstruimos la fecha localmente de forma segura
+              const safeHora = cita?.hora && String(cita.hora).trim() ? String(cita.hora).trim() : '00:00'
+              const parsedDate = cita?.fecha ? new Date(`${cita.fecha}T${safeHora}`) : null
+              const isValidDate = parsedDate && !isNaN(parsedDate.getTime())
+              const isFuture = isValidDate && parsedDate > now && cita.estado === 'Agendada'
 
               return (
                 <div key={cita.id} className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${isFuture ? 'bg-amber-50/30' : 'hover:bg-slate-50'}`}>
@@ -175,10 +177,10 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
                   <div className="flex items-center gap-4">
                     <div className="flex flex-col items-center justify-center bg-slate-50 border border-slate-200 rounded-xl w-16 py-2 shadow-sm">
                       <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                        {citaDate.toLocaleDateString('es-ES', { month: 'short' })}
+                        {isValidDate ? parsedDate.toLocaleDateString('es-ES', { month: 'short' }) : '--'}
                       </span>
                       <span className="text-xl font-black text-slate-800 leading-tight">
-                        {citaDate.getDate()}
+                        {isValidDate ? parsedDate.getDate() : '--'}
                       </span>
                     </div>
                     <div>

@@ -27,7 +27,7 @@ export default function DashboardLayout({ session, tenantName, userName }) {
   }
 
   const navigation = [
-    { name: 'Inicio', href: '/dashboard', icon: LayoutDashboard },
+    { name: 'Inicio', href: '/', icon: LayoutDashboard },
     { name: 'Pacientes', href: '/pacientes', icon: Users },
     { name: 'Agenda', href: '/agenda', icon: Calendar },
     { name: 'Alimentos', href: '/alimentos', icon: Apple },

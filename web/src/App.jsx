@@ -255,7 +255,7 @@ export default function App() {
       <PendingApproval
         tenantName={tenantInfo.tenant_name}
         userEmail={session.user.email}
-        onStatusChange={loadTenantStatus}
+        onStatusChange={() => loadTenantStatus(session)}
       />
     )
   }

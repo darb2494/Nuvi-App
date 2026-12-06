@@ -63,9 +63,10 @@ export default function Recetas({ tenantId }) {
     }
   }
 
-  const filteredRecetas = recetas.filter(r => 
-    r.nombre.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    r.tipo_comida.toLowerCase().includes(searchTerm.toLowerCase())
+  const term = (searchTerm || '').toLowerCase()
+  const filteredRecetas = recetas.filter(r =>
+    (r?.nombre || '').toLowerCase().includes(term) ||
+    (r?.tipo_comida || '').toLowerCase().includes(term)
   )
 
   const mealColors = {
@@ -135,8 +136,8 @@ export default function Recetas({ tenantId }) {
               <div key={receta.id} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow group flex flex-col">
                 <div className="p-5 flex-1">
                   <div className="flex justify-between items-start mb-3">
-                    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${mealColors[receta.tipo_comida] || 'bg-slate-100 text-slate-600'}`}>
-                      {receta.tipo_comida.replace('_', ' ')}
+                    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${mealColors[receta?.tipo_comida] || 'bg-slate-100 text-slate-600'}`}>
+                      {(receta?.tipo_comida || 'receta').replace(/_/g, ' ')}
                     </span>
                     
                     <div className="flex items-center gap-1 sm:opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">

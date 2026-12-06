@@ -98,6 +98,7 @@ export default function AnamnesisForm({
   onAnamnesisCreated,
   onGeneroSaved,
   onObjetivoChange,
+  onActividadChange,
 }) {
   const [sections, setSections] = useState({ clinicos: true, estiloVida: true, alimentacion: true })
   const [form, setForm] = useState(buildDefaultForm)
@@ -157,6 +158,9 @@ export default function AnamnesisForm({
         const obj = parseFloat(saved.objetivo)
         if (!isNaN(obj)) onObjetivoChange?.(obj)
       }
+      if (saved?.nivelActividad) {
+        onActividadChange?.(saved.nivelActividad)
+      }
       if (dp?.genero) {
         const norm = normalizeGenero(dp.genero)
         setGeneroDraft(norm)
@@ -206,11 +210,20 @@ export default function AnamnesisForm({
         onAnamnesisCreated?.(anId)
       }
 
-      // 2. Upsert por anamnesis_id (UNIQUE) → nunca duplica, crea si no existe
+      // 2. Leer último datos_extra para no sobrescribir notas rápidas del Resumen, y hacer upsert por anamnesis_id
+      const { data: latestDp } = await supabase
+        .from('datos_personales')
+        .select('datos_extra')
+        .eq('anamnesis_id', anId)
+        .maybeSingle()
+      const baseExtra = (latestDp?.datos_extra && typeof latestDp.datos_extra === 'object')
+        ? latestDp.datos_extra
+        : datosExtraRef.current
+
       const genero = normalizeGenero(generoDraft)
       const objetivo = parseFloat(pacienteData?.objetivo) || 1.0
       const nuevoExtra = {
-        ...datosExtraRef.current,
+        ...baseExtra,
         anamnesis: { ...form, objetivo, version: 1, guardado_en: new Date().toISOString() },
       }
 
@@ -230,6 +243,7 @@ export default function AnamnesisForm({
       const generoGuardado = normalizeGenero(saved.genero)
       setGeneroDraft(generoGuardado)
       onGeneroSaved?.(generoGuardado)
+      onActividadChange?.(form.nivelActividad)
       setSavedAt(new Date())
     } catch (err) {
       console.error('Error al guardar la anamnesis:', err)
@@ -382,7 +396,15 @@ export default function AnamnesisForm({
           <div className="p-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1">Nivel de Actividad Física</label>
-              <select value={form.nivelActividad} onChange={setField('nivelActividad')} className={inputCls}>
+              <select
+                value={form.nivelActividad}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setForm(p => ({ ...p, nivelActividad: val }))
+                  onActividadChange?.(val)
+                }}
+                className={inputCls}
+              >
                 <option>Sedentario (Casi sin ejercicio)</option>
                 <option>Ligeramente Activo (1-3 días/sem)</option>
                 <option>Moderadamente Activo (3-5 días/sem)</option>

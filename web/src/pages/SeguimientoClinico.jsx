@@ -1,16 +1,17 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend 
 } from 'recharts'
-import { Activity, Plus, X, AlertTriangle, Droplet, TestTube, CheckCircle2 } from 'lucide-react'
+import { Activity, Plus, X, AlertTriangle, Droplet, TestTube } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 
-// Mock de evolución antropométrica (para la gráfica)
-const mockEvolucion = []
-
-export default function SeguimientoClinico({ pacienteId }) {
+export default function SeguimientoClinico({ pacienteId, tenantId }) {
   const [laboratorios, setLaboratorios] = useState([])
+  const [evolucionAntro, setEvolucionAntro] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadingEvolucion, setLoadingEvolucion] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const [saveError, setSaveError] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -25,8 +26,10 @@ export default function SeguimientoClinico({ pacienteId }) {
     notas: ''
   })
 
-  const fetchLaboratorios = async () => {
+  const fetchLaboratorios = useCallback(async () => {
+    if (!pacienteId) return
     setLoading(true)
+    setLoadError(null)
     try {
       const { data, error } = await supabase
         .from('laboratorios')
@@ -38,32 +41,104 @@ export default function SeguimientoClinico({ pacienteId }) {
       setLaboratorios(data || [])
     } catch (err) {
       console.error('Error al cargar laboratorios:', err)
+      setLoadError(err?.message || 'No se pudieron cargar los exámenes bioquímicos.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [pacienteId])
+
+  const fetchEvolucionAntropometrica = useCallback(async () => {
+    if (!pacienteId) return
+    setLoadingEvolucion(true)
+    try {
+      const { data: anamnesisRow, error: anErr } = await supabase
+        .from('anamnesis')
+        .select('id')
+        .eq('paciente_id', pacienteId)
+        .maybeSingle()
+      if (anErr) throw anErr
+      if (!anamnesisRow?.id) {
+        setEvolucionAntro([])
+        return
+      }
+
+      const { data: medidas, error: medErr } = await supabase
+        .from('medidas_antropometricas')
+        .select('fecha_medicion, peso_kg, masa_grasa_pct')
+        .eq('anamnesis_id', anamnesisRow.id)
+        .order('fecha_medicion', { ascending: true })
+        .order('created_at', { ascending: true })
+      if (medErr) throw medErr
+
+      const serie = (medidas || []).map(m => {
+        const str = String(m.fecha_medicion || '').trim()
+        const dt = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T12:00:00`) : new Date(str)
+        const fechaLabel = !isNaN(dt.getTime())
+          ? dt.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })
+          : str || '--'
+        return {
+          fecha: fechaLabel,
+          peso: m.peso_kg != null ? parseFloat(m.peso_kg) : null,
+          grasa: m.masa_grasa_pct != null ? parseFloat(m.masa_grasa_pct) : null,
+        }
+      }).filter(item => item.peso != null || item.grasa != null)
+
+      setEvolucionAntro(serie)
+    } catch (err) {
+      console.error('Error al cargar evolución antropométrica:', err)
+      setLoadError(prev => prev || err?.message || 'No se pudo cargar el histórico antropométrico.')
+    } finally {
+      setLoadingEvolucion(false)
+    }
+  }, [pacienteId])
 
   useEffect(() => {
     if (pacienteId) {
       fetchLaboratorios()
+      fetchEvolucionAntropometrica()
     }
-  }, [pacienteId])
+  }, [pacienteId, fetchLaboratorios, fetchEvolucionAntropometrica])
+
+  const resolveTenantId = async () => {
+    if (tenantId) return tenantId
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user?.id) return null
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('tenant_id')
+      .eq('id', user.id)
+      .maybeSingle()
+    return prof?.tenant_id || null
+  }
 
   const handleGuardarLab = async (e) => {
     e.preventDefault()
     setSaving(true)
+    setSaveError(null)
     
     try {
+      const resolvedTenantId = await resolveTenantId()
+      if (!resolvedTenantId) {
+        throw new Error('No se pudo determinar el consultorio (tenant_id) para guardar el examen.')
+      }
+
+      const toNumOrNull = (v) => {
+        if (v === '' || v == null) return null
+        const n = parseFloat(v)
+        return Number.isFinite(n) ? n : null
+      }
+
       const payload = {
         paciente_id: pacienteId,
+        tenant_id: resolvedTenantId,
         fecha_examen: formLab.fecha_examen,
-        glucosa: formLab.glucosa ? parseFloat(formLab.glucosa) : null,
-        colesterol_total: formLab.colesterol_total ? parseFloat(formLab.colesterol_total) : null,
-        hdl: formLab.hdl ? parseFloat(formLab.hdl) : null,
-        ldl: formLab.ldl ? parseFloat(formLab.ldl) : null,
-        trigliceridos: formLab.trigliceridos ? parseFloat(formLab.trigliceridos) : null,
-        insulina: formLab.insulina ? parseFloat(formLab.insulina) : null,
-        notas: formLab.notas || null
+        glucosa: toNumOrNull(formLab.glucosa),
+        colesterol_total: toNumOrNull(formLab.colesterol_total),
+        hdl: toNumOrNull(formLab.hdl),
+        ldl: toNumOrNull(formLab.ldl),
+        trigliceridos: toNumOrNull(formLab.trigliceridos),
+        insulina: toNumOrNull(formLab.insulina),
+        notas: formLab.notas?.trim() || null
       }
 
       const { error } = await supabase
@@ -81,7 +156,9 @@ export default function SeguimientoClinico({ pacienteId }) {
       fetchLaboratorios()
     } catch (err) {
       console.error('Error guardando laboratorio:', err)
-      alert('Error al guardar el examen de laboratorio.')
+      const msg = err?.message || 'Error al guardar el examen de laboratorio.'
+      setSaveError(msg)
+      alert(`Error al guardar el examen: ${msg}`)
     } finally {
       setSaving(false)
     }
@@ -115,6 +192,12 @@ export default function SeguimientoClinico({ pacienteId }) {
 
   return (
     <div className="space-y-8 animate-in slide-in-from-bottom-2 fade-in duration-300 pb-12">
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
       
       {/* ── Sección A: Gráficas de Evolución ──────────────────────────── */}
       <section>
@@ -128,23 +211,37 @@ export default function SeguimientoClinico({ pacienteId }) {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
-          <div className="h-[350px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={mockEvolucion} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="fecha" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={10} />
-                <YAxis yAxisId="left" domain={['dataMin - 2', 'dataMax + 2']} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
-                <YAxis yAxisId="right" orientation="right" domain={['dataMin - 2', 'dataMax + 2']} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
-                <Tooltip 
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  itemStyle={{ fontWeight: 600 }}
-                />
-                <Legend iconType="circle" wrapperStyle={{ paddingTop: '20px' }} />
-                <Line yAxisId="left" type="monotone" name="Peso (kg)" dataKey="peso" stroke="#0d9488" strokeWidth={3} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
-                <Line yAxisId="right" type="monotone" name="% Grasa Corporal" dataKey="grasa" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {loadingEvolucion ? (
+            <div className="h-[300px] flex items-center justify-center text-sm text-slate-500">
+              Cargando histórico antropométrico...
+            </div>
+          ) : evolucionAntro.length === 0 ? (
+            <div className="h-[260px] flex flex-col items-center justify-center text-center">
+              <Activity className="w-10 h-10 text-slate-200 mb-2" />
+              <p className="text-sm font-semibold text-slate-600">Sin mediciones antropométricas aún</p>
+              <p className="text-xs text-slate-400 mt-1">
+                Registra evaluaciones en la pestaña Antropometría para visualizar la curva de peso y % de grasa.
+              </p>
+            </div>
+          ) : (
+            <div className="h-[350px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={evolucionAntro} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis dataKey="fecha" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={10} />
+                  <YAxis yAxisId="left" domain={['dataMin - 2', 'dataMax + 2']} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <YAxis yAxisId="right" orientation="right" domain={['dataMin - 2', 'dataMax + 2']} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
+                  <Tooltip 
+                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                    itemStyle={{ fontWeight: 600 }}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ paddingTop: '20px' }} />
+                  <Line yAxisId="left" type="monotone" name="Peso (kg)" dataKey="peso" stroke="#0d9488" strokeWidth={3} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} connectNulls />
+                  <Line yAxisId="right" type="monotone" name="% Grasa Corporal" dataKey="grasa" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} connectNulls />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       </section>
 
@@ -249,6 +346,12 @@ export default function SeguimientoClinico({ pacienteId }) {
 
             <div className="flex-1 overflow-y-auto p-6 bg-slate-50">
               <form id="labForm" onSubmit={handleGuardarLab} className="space-y-6">
+                {saveError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{saveError}</span>
+                  </div>
+                )}
                 
                 <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                   <div className="mb-4">
