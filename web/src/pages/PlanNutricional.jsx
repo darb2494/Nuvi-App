@@ -629,12 +629,38 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
   )
 }
 
+const normalizeSearchText = (str) =>
+  String(str || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+
+const normalizeMealKey = (str) =>
+  normalizeSearchText(str).replace(/[\s-]+/g, '_')
+
+const MERIENDA_KEYS = new Set(['media_manana', 'merienda', 'merienda_1', 'merienda_2', 'merienda_noche'])
+
+function isRecetaCompatibleConBloque(recetaTipoComida, mealKey) {
+  const rKey = normalizeMealKey(recetaTipoComida)
+  const mKey = normalizeMealKey(mealKey)
+  if (!rKey || !mKey) return false
+  if (mKey === 'desayuno' || mKey === 'cena') {
+    return rKey === 'desayuno' || rKey === 'cena'
+  }
+  if (MERIENDA_KEYS.has(mKey)) {
+    return MERIENDA_KEYS.has(rKey)
+  }
+  return rKey === mKey
+}
+
 // ── Componente: Buscador de Alimentos y Recetas ──────────────────────────────
-function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
+function AlimentoBuscador({ mealKey, onAdd, colorKey }) {
   const [searchMode, setSearchMode] = useState('alimentos') // 'alimentos' | 'recetas'
   const [query, setQuery]         = useState('')
   const [results, setResults]     = useState([])
   const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState(null)
   const [open, setOpen]           = useState(false)
   const wrapperRef                = useRef(null)
   const timeoutRef                = useRef(null)
@@ -647,70 +673,96 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
       }
     }
     document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      clearTimeout(timeoutRef.current)
+    }
   }, [])
 
-  const handleSearch = (val, mode = searchMode) => {
-    setQuery(val)
-    clearTimeout(timeoutRef.current)
-    
-    if (mode === 'alimentos' && !val.trim()) { 
-      setResults([])
-      setOpen(false)
-      return 
-    }
-
-    timeoutRef.current = setTimeout(async () => {
-      setSearching(true)
-      
+  const runSearch = useCallback(async (val, mode) => {
+    setSearching(true)
+    setSearchError(null)
+    try {
       if (mode === 'alimentos') {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('alimentos')
           .select('id, nombre, porcion_base, calorias, proteinas, grasas, carbohidratos, fibra')
           .ilike('nombre', `%${val.trim()}%`)
           .limit(8)
+        if (error) throw error
         setResults(data || [])
         setOpen(true)
       } else {
-        if (!tenantId) {
-          setResults([])
-          setSearching(false)
-          return
-        }
-        let queryBuilder = supabase
+        // Delegamos aislamiento multi-tenant a RLS (igual que Recetas.jsx) para no bloquear si tenantId tarda o falta
+        const { data, error } = await supabase
           .from('recetas')
-          .select('id, nombre, ingredientes, calorias, proteinas, grasas, carbohidratos, fibra, tipo_comida')
-          .eq('tenant_id', tenantId)
-        
-        if (val.trim()) {
-          queryBuilder = queryBuilder.ilike('nombre', `%${val.trim()}%`)
-        } else {
-          // Lógica de Cross-Loading
-          const mealGroup = MEAL_CONFIG_MASTER.find(m => m.key === mealKey)?.group
-          
-          if (mealKey === 'cena' || mealKey === 'desayuno') {
-             queryBuilder = queryBuilder.in('tipo_comida', ['cena', 'desayuno'])
-          } else if (mealGroup === 'merienda' || mealKey === 'merienda') {
-             queryBuilder = queryBuilder.in('tipo_comida', ['media_manana', 'merienda_1', 'merienda_2', 'merienda_noche', 'merienda'])
-          } else {
-             queryBuilder = queryBuilder.eq('tipo_comida', mealKey)
-          }
-          
-          queryBuilder = queryBuilder.order('created_at', { ascending: false }).limit(5)
+          .select('id, nombre, ingredientes, calorias, proteinas, grasas, carbohidratos, fibra, tipo_comida, created_at')
+          .order('created_at', { ascending: false })
+          .limit(200)
+
+        if (error) {
+          console.error('Error al consultar recetas en Plan Nutricional:', error)
+          throw error
         }
-        
-        const { data } = await queryBuilder.limit(8)
-        setResults(data || [])
+
+        const normQ = normalizeSearchText(val)
+        const allRows = Array.isArray(data) ? data : []
+        const filtered = normQ
+          ? allRows.filter((r) => {
+              const normNombre = normalizeSearchText(r?.nombre)
+              const normTipo = normalizeSearchText(String(r?.tipo_comida || '').replace(/_/g, ' '))
+              return normNombre.includes(normQ) || normTipo.includes(normQ)
+            })
+          : allRows
+
+        const compatibles = []
+        const otras = []
+        filtered.forEach((r) => {
+          if (isRecetaCompatibleConBloque(r?.tipo_comida, mealKey)) {
+            compatibles.push({ ...r, _esCompatible: true })
+          } else {
+            otras.push({ ...r, _esCompatible: false })
+          }
+        })
+
+        // Mostramos primero las del tipo de comida compatible (cross-loading) y debajo el resto disponible
+        setResults([...compatibles, ...otras])
         setOpen(true)
       }
-      
+    } catch (err) {
+      console.error(`Error buscando ${mode}:`, err)
+      setSearchError(err?.message || `No se pudieron cargar las ${mode}.`)
+      setResults([])
+      setOpen(true)
+    } finally {
       setSearching(false)
-    }, 280)
+    }
+  }, [mealKey])
+
+  const handleSearch = (val, mode = searchMode, immediate = false) => {
+    setQuery(val)
+    clearTimeout(timeoutRef.current)
+
+    if (mode === 'alimentos' && !val.trim()) {
+      setResults([])
+      setSearchError(null)
+      setOpen(false)
+      return
+    }
+
+    if (immediate) {
+      runSearch(val, mode)
+      return
+    }
+
+    timeoutRef.current = setTimeout(() => {
+      runSearch(val, mode)
+    }, 240)
   }
 
   const handleFocus = () => {
-    if (searchMode === 'recetas' && !query.trim()) {
-      handleSearch('', 'recetas')
+    if (searchMode === 'recetas') {
+      handleSearch(query, 'recetas', true)
     } else if (results.length > 0) {
       setOpen(true)
     }
@@ -719,9 +771,12 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
   const handleModeChange = (mode) => {
     setSearchMode(mode)
     setResults([])
+    setSearchError(null)
     setQuery('')
     if (mode === 'recetas') {
-      handleSearch('', 'recetas')
+      handleSearch('', 'recetas', true)
+    } else {
+      setOpen(false)
     }
   }
 
@@ -754,6 +809,7 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
     
     setQuery('')
     setResults([])
+    setSearchError(null)
     setOpen(false)
   }
 
@@ -761,14 +817,16 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
     <div ref={wrapperRef} className="relative">
       <div className="flex mb-2 bg-slate-100 p-1 rounded-lg w-fit">
         <button
+          type="button"
           onClick={() => handleModeChange('alimentos')}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${searchMode === 'alimentos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${searchMode === 'alimentos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
         >
           Buscar Alimento
         </button>
         <button
+          type="button"
           onClick={() => handleModeChange('recetas')}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${searchMode === 'recetas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${searchMode === 'recetas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
         >
           Cargar Receta
         </button>
@@ -781,18 +839,24 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
           value={query}
           onChange={(e) => handleSearch(e.target.value)}
           onFocus={handleFocus}
-          placeholder={searchMode === 'alimentos' ? "Buscar alimento para agregar…" : "Buscar receta guardada…"}
-          className={`w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-${colors.bg.split('-')[1]}-500/20 focus:border-${colors.bg.split('-')[1]}-500 bg-white transition-all`}
+          placeholder={searchMode === 'alimentos' ? "Buscar alimento para agregar…" : "Buscar receta guardada o hacer clic para ver todas…"}
+          className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white transition-all"
         />
         {searching && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
-            <div className={`w-4 h-4 border-2 border-${colors.bg.split('-')[1]}-300 border-t-${colors.bg.split('-')[1]}-600 rounded-full animate-spin`} />
+            <div className="w-4 h-4 border-2 border-teal-300 border-t-teal-600 rounded-full animate-spin" />
           </div>
         )}
       </div>
 
-      {open && results.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-80 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-300">
+      {open && searchError && (
+        <div className="absolute z-50 mt-1 w-full bg-red-50 border border-red-200 rounded-xl shadow-lg px-4 py-3 text-xs font-medium text-red-700">
+          {searchError}
+        </div>
+      )}
+
+      {open && !searchError && results.length > 0 && (
+        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-300">
           {results.map((item) => {
             if (searchMode === 'alimentos') {
               return (
@@ -800,7 +864,7 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
                   key={item.id}
                   type="button"
                   onMouseDown={() => handleSelect(item)}
-                  className={`w-full flex items-center justify-between px-4 py-2.5 hover:${colors.bg} transition-colors text-left`}
+                  className={`w-full flex items-center justify-between px-4 py-2.5 hover:${colors.bg} transition-colors text-left cursor-pointer`}
                 >
                   <span className="text-sm font-medium text-slate-800 truncate flex-1">{item.nombre}</span>
                   <div className="flex items-center gap-2 ml-2 flex-shrink-0 text-xs text-slate-400">
@@ -812,18 +876,26 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
               )
             } else {
               const ingsPreview = (item.ingredientes || []).map(i => i.nombre).join(', ')
+              const tipoLabel = String(item.tipo_comida || 'receta').replace(/_/g, ' ')
               return (
                 <button
                   key={item.id}
                   type="button"
                   onMouseDown={() => handleSelect(item)}
-                  className={`w-full flex flex-col px-4 py-3 border-b border-slate-100 last:border-0 hover:${colors.bg} transition-colors text-left`}
+                  className={`w-full flex flex-col px-4 py-3 border-b border-slate-100 last:border-0 hover:${colors.bg} transition-colors text-left cursor-pointer`}
                 >
-                  <div className="flex items-start justify-between w-full mb-1.5">
-                    <span className="text-sm font-bold text-slate-900 truncate pr-2">{item.nombre}</span>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${colors.badge} capitalize`}>
-                      {item.tipo_comida.replace(/_/g, ' ')}
-                    </span>
+                  <div className="flex items-start justify-between w-full mb-1.5 gap-2">
+                    <span className="text-sm font-bold text-slate-900 truncate">{item.nombre}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!item._esCompatible && (
+                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                          Otro bloque
+                        </span>
+                      )}
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${colors.badge} capitalize`}>
+                        {tipoLabel}
+                      </span>
+                    </div>
                   </div>
                   
                   <div className="w-full text-xs text-slate-500 truncate mb-2">
@@ -844,15 +916,15 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey, tenantId }) {
         </div>
       )}
 
-      {open && query && results.length === 0 && !searching && (
-        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 text-sm text-slate-400 text-center">
+      {open && !searchError && query && results.length === 0 && !searching && (
+        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 text-sm text-slate-400 text-center">
           No se encontraron {searchMode} para "{query}"
         </div>
       )}
       
-      {open && !query && results.length === 0 && !searching && searchMode === 'recetas' && (
-        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 text-sm text-slate-400 text-center">
-          No tienes recetas guardadas para este tipo de comida
+      {open && !searchError && !query && results.length === 0 && !searching && searchMode === 'recetas' && (
+        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 text-sm text-slate-400 text-center">
+          No tienes recetas guardadas en Mis Recetas todavía
         </div>
       )}
     </div>
@@ -1008,7 +1080,7 @@ function RecetaEntry({ entry, onIngredientChange, onRemoveEntry }) {
 }
 
 // ── Componente: Tarjeta de Comida ─────────────────────────────────────────────
-function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, onIngredientChange, onSaveReceta }) {
+function MealCard({ config, items, onAdd, onCantidadChange, onRemove, onIngredientChange, onSaveReceta }) {
   const [expanded, setExpanded] = useState(true)
   const { label, icon: Icon, color, key } = config
   const colors = COLOR_MAP[color] || COLOR_MAP.teal
@@ -1080,7 +1152,6 @@ function MealCard({ config, items, tenantId, onAdd, onCantidadChange, onRemove, 
             mealKey={key}
             onAdd={onAdd}
             colorKey={color} 
-            tenantId={tenantId}
           />
 
           {/* Recetas (jerárquicas, expandibles) */}
@@ -1176,6 +1247,22 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
         return rest
       })
 
+      let resolvedTenantId = tenantId
+      if (!resolvedTenantId) {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) {
+          const { data: prof } = await supabase
+            .from('profiles')
+            .select('tenant_id')
+            .eq('id', user.id)
+            .maybeSingle()
+          resolvedTenantId = prof?.tenant_id || null
+        }
+      }
+      if (!resolvedTenantId) {
+        throw new Error('No se pudo determinar la clínica (tenant) del usuario actual.')
+      }
+
       const payload = {
         nombre: nombre.trim(),
         tipo_comida: mealKey,
@@ -1185,7 +1272,7 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
         grasas: totals.grasas,
         carbohidratos: totals.carbohidratos,
         fibra: totals.fibra || 0,
-        tenant_id: tenantId
+        tenant_id: resolvedTenantId
       }
 
       const { error: dbError } = await supabase.from('recetas').insert(payload)
@@ -1193,7 +1280,8 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
       
       onClose(true) // success
     } catch (err) {
-      setError(err.message)
+      console.error('Error al guardar receta:', err)
+      setError(err.message || 'No se pudo guardar la receta')
     } finally {
       setSaving(false)
     }
@@ -1739,7 +1827,6 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
             key={config.key}
             config={config}
             items={meals[config.key] || []}
-            tenantId={tenantId}
             onAdd={(item) => handleAdd(config.key, item)}
             onCantidadChange={(rowId, val) => handleCantidadChange(config.key, rowId, val)}
             onIngredientChange={(recetaRowId, ingRowId, val) => handleIngredientChange(config.key, recetaRowId, ingRowId, val)}
