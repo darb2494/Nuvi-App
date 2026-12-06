@@ -132,7 +132,39 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
 
   const selectedDietocalculo = dietocalculo || activeConfig?.dietocalculoSeleccionado || patientData?.dietocalculo || null
   const showDietocalculo = Boolean(activeConfig?.incluirDietocalculo && selectedDietocalculo)
-  const showListaIntercambios = Boolean(activeConfig?.incluirListaIntercambiosUCV)
+  const showListaIntercambiosFlag = Boolean(activeConfig?.incluirListaIntercambiosUCV)
+  const intercambiosPaciente = activeConfig?.intercambiosPaciente || patientData?.intercambiosPaciente || {}
+  const excluidosIntercambiosSet = new Set(
+    Array.isArray(intercambiosPaciente?.excluidos) ? intercambiosPaciente.excluidos : []
+  )
+  const notasIntercambiosPorGrupo = (
+    intercambiosPaciente?.notas_por_grupo && typeof intercambiosPaciente.notas_por_grupo === 'object'
+  )
+    ? intercambiosPaciente.notas_por_grupo
+    : {}
+
+  const listasIntercambiosFiltradas = showListaIntercambiosFlag
+    ? LISTAS_INTERCAMBIOS_UCV.map(lista => {
+        if (lista.tipoTabla === 'lista_simple') {
+          const itemsActivos = (lista.alimentosSimples || []).filter(item => {
+            const itemId = typeof item === 'string' ? item : item?.id
+            return !excluidosIntercambiosSet.has(itemId)
+          })
+          if (itemsActivos.length === 0) return null
+          return { ...lista, alimentosSimples: itemsActivos }
+        }
+        const subgruposActivos = (lista.subgrupos || [])
+          .map(sg => ({
+            ...sg,
+            items: (sg.items || []).filter(it => !excluidosIntercambiosSet.has(it.id)),
+          }))
+          .filter(sg => sg.items.length > 0)
+        if (subgruposActivos.length === 0) return null
+        return { ...lista, subgrupos: subgruposActivos }
+      }).filter(Boolean)
+    : []
+
+  const showListaIntercambios = showListaIntercambiosFlag && listasIntercambiosFiltradas.length > 0
   const hasPriorSections = Boolean(
     (activeConfig.datosGenerales ?? activeConfig.basicos) ||
     (activeConfig.graficaCompCorp ?? activeConfig.antropometria) ||
@@ -1280,11 +1312,11 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
         })()}
 
         {/* ===================================================================
-            SECCIÓN 7: LISTA DE INTERCAMBIOS DE ALIMENTOS (UCV)
+            SECCIÓN 7: LISTA DE INTERCAMBIOS DE ALIMENTOS
             =================================================================== */}
         {showListaIntercambios && (
           <section className={`${hasPriorSections ? 'print:break-before-page page-break ' : ''}space-y-4`}>
-            {/* Encabezado limpio de la guía UCV */}
+            {/* Encabezado limpio de la guía */}
             <div
               className="no-break break-inside-avoid rounded-2xl border p-5 bg-white"
               style={{ borderColor: softBorder, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
@@ -1311,7 +1343,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                     printColorAdjust: 'exact',
                   }}
                 >
-                  6 Grupos · Guía Práctica
+                  {listasIntercambiosFiltradas.length} {listasIntercambiosFiltradas.length === 1 ? 'Grupo' : 'Grupos'} · Guía Práctica
                 </span>
               </div>
 
@@ -1325,10 +1357,10 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </ul>
             </div>
 
-            {/* Grupos 1 al 6 */}
+            {/* Grupos filtrados activos */}
             <div className="space-y-5">
-              {LISTAS_INTERCAMBIOS_UCV.map((lista, listaIdx) => {
-                // Lista 2: columnas paralelas limpias para lectura rápida de las 40 hortalizas
+              {listasIntercambiosFiltradas.map((lista, listaIdx) => {
+                // Lista 2: columnas paralelas limpias para lectura rápida de hortalizas
                 const midpoint = lista.tipoTabla === 'lista_simple'
                   ? Math.ceil((lista.alimentosSimples?.length || 0) / 2)
                   : 0
@@ -1338,6 +1370,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                 const colRight = lista.tipoTabla === 'lista_simple'
                   ? (lista.alimentosSimples || []).slice(midpoint)
                   : []
+                const notaGrupo = String(notasIntercambiosPorGrupo?.[lista.id] || '').trim()
 
                 return (
                   <div
@@ -1361,7 +1394,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                         {lista.titulo}
                       </h3>
                       <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-white/20 text-white shrink-0">
-                        Grupo {lista.numero} de {LISTAS_INTERCAMBIOS_UCV.length}
+                        Grupo {listaIdx + 1} de {listasIntercambiosFiltradas.length}
                       </span>
                     </div>
 
@@ -1494,34 +1527,39 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                             </tr>
                           </thead>
                           <tbody>
-                            {colLeft.map((itemLeft, idx) => (
-                              <tr
-                                key={idx}
-                                className={`border-b border-slate-100 last:border-b-0 ${
-                                  idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
-                                }`}
-                              >
-                                <td className="py-1 px-3 text-slate-800 font-medium w-1/2 border-r border-slate-100">
-                                  {itemLeft}
-                                </td>
-                                <td className="py-1 px-3 text-slate-800 font-medium w-1/2">
-                                  {colRight[idx] || ''}
-                                </td>
-                              </tr>
-                            ))}
+                            {colLeft.map((itemLeft, idx) => {
+                              const rightItem = colRight[idx]
+                              const leftLabel = typeof itemLeft === 'string' ? itemLeft : (itemLeft?.nombre || '')
+                              const rightLabel = typeof rightItem === 'string' ? rightItem : (rightItem?.nombre || '')
+                              return (
+                                <tr
+                                  key={itemLeft?.id || idx}
+                                  className={`border-b border-slate-100 last:border-b-0 ${
+                                    idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
+                                  }`}
+                                >
+                                  <td className="py-1 px-3 text-slate-800 font-medium w-1/2 border-r border-slate-100">
+                                    {leftLabel}
+                                  </td>
+                                  <td className="py-1 px-3 text-slate-800 font-medium w-1/2">
+                                    {rightLabel}
+                                  </td>
+                                </tr>
+                              )
+                            })}
                           </tbody>
                         </table>
                       </div>
                     )}
 
-                    {/* Tablas estándar agrupadas por subgrupos (Listas 1, 3, 4, 5, 6) */}
+                    {/* Tablas estándar agrupadas por subgrupos activos (Listas 1, 3, 4, 5, 6) */}
                     {lista.tipoTabla === 'estandar' && Array.isArray(lista.subgrupos) && (
                       <div className="space-y-2.5">
                         {lista.subgrupos.map((sub) => {
                           const isCompactSubgroup = (sub.items?.length || 0) <= 12
                           return (
                             <div
-                              key={sub.nombre}
+                              key={sub.id || sub.nombre}
                               className={`${isCompactSubgroup ? 'no-break break-inside-avoid ' : ''}border border-slate-200 rounded-xl overflow-hidden bg-white`}
                             >
                               <table className="w-full text-[10px] border-collapse">
@@ -1550,7 +1588,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                                 <tbody>
                                   {sub.items.map((item, idx) => (
                                     <tr
-                                      key={`${sub.nombre}-${idx}`}
+                                      key={item.id || `${sub.nombre}-${idx}`}
                                       className={`border-b border-slate-100 last:border-b-0 break-inside-avoid ${
                                         idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'
                                       }`}
@@ -1607,12 +1645,38 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                         </ul>
                       </div>
                     )}
+
+                    {/* Nota clínica personalizada del grupo para el paciente */}
+                    {notaGrupo && (
+                      <div
+                        className="no-break break-inside-avoid rounded-xl border px-4 py-3 text-[10px] text-slate-800"
+                        style={{
+                          backgroundColor: softBg,
+                          borderColor: softBorder,
+                          borderLeftWidth: '4px',
+                          borderLeftStyle: 'solid',
+                          borderLeftColor: primaryColor,
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      >
+                        <p
+                          className="text-[9.5px] font-black uppercase tracking-wider mb-1"
+                          style={{ color: primaryColor }}
+                        >
+                          Nota clínica para el paciente
+                        </p>
+                        <p className="text-slate-700 leading-relaxed whitespace-pre-line font-medium">
+                          {notaGrupo}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )
               })}
             </div>
 
-            {/* Pie académico de fuente oficial UCV */}
+            {/* Pie académico de fuente general */}
             <div className="no-break break-inside-avoid border-t border-slate-200 pt-2 text-[9px] text-slate-500 space-y-0.5">
               {LISTA_INTERCAMBIOS_UCV_META.fuentes.map((f, fIdx) => (
                 <p key={fIdx}>{f}</p>

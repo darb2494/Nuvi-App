@@ -485,6 +485,8 @@ export default function HistorialEvolucion({ pacienteId }) {
           isOpen={showExportModal}
           onClose={() => setShowExportModal(false)}
           onExport={handleGenerarPDF}
+          pacienteId={pacienteId}
+          pacienteNombre={pacienteContext.nombre}
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
           perfilProfesional={perfilProfesional}

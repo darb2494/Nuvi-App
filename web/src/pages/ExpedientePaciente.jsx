@@ -864,6 +864,7 @@ export default function ExpedientePaciente() {
           <PlanNutricional
             pacienteId={id}
             tenantId={paciente?.tenant_id}
+            pacienteNombre={nombrePaciente}
             pacienteData={pacienteData}
             planCargado={planCargado}
             clearPlanCargado={() => setPlanCargado(null)}
@@ -905,6 +906,8 @@ export default function ExpedientePaciente() {
           isOpen={showExportModal}
           onClose={() => setShowExportModal(false)}
           onExport={handleGenerarPDF}
+          pacienteId={id}
+          tenantId={paciente?.tenant_id}
           pacienteNombre={
             paciente?.nombre_completo ||
             paciente?.nombre ||

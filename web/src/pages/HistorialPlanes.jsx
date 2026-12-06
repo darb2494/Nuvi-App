@@ -735,6 +735,8 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
             setPlanParaExportar(null)
           }}
           onExport={handleGenerarPDF}
+          pacienteId={pacienteId}
+          tenantId={paciente?.tenant_id}
           pacienteNombre={pacienteNombre}
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}

@@ -3,8 +3,14 @@ import {
   X, FileDown, User, BarChart2, Utensils, TrendingUp, Ruler, Compass,
   Calculator, Sparkles, ShieldCheck, Layers, CheckCircle2, AlertCircle,
   Loader2, FileText, Palette, ChevronDown, ChevronUp, Check, PenTool, Stamp,
-  ArrowLeftRight
+  ArrowLeftRight, SlidersHorizontal
 } from 'lucide-react'
+import { supabase } from '../lib/supabaseClient'
+import ModalPersonalizarIntercambios from './ModalPersonalizarIntercambios'
+import {
+  ALL_ALIMENTOS_INTERCAMBIOS_IDS,
+  TOTAL_ALIMENTOS_INTERCAMBIOS,
+} from '../data/listaIntercambiosUCV'
 import {
   PDF_COLOR_PALETTES,
   DEFAULT_THEME_CONFIG,
@@ -29,7 +35,12 @@ const BASE_DEFAULT_CONFIG = {
 }
 
 // ── Mapa hacia las claves que usa DossierIntegralPrint ───────────────────────
-function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null, themeConfig = DEFAULT_THEME_CONFIG) {
+function buildDossierConfig(
+  exportConfig,
+  dietocalculoSeleccionado = null,
+  themeConfig = DEFAULT_THEME_CONFIG,
+  intercambiosPaciente = { excluidos: [], notas_por_grupo: {} }
+) {
   const hasSelectedDieto = Boolean(exportConfig.incluirDietocalculo && dietocalculoSeleccionado)
   return {
     // Claves legado que ya consume DossierIntegralPrint
@@ -37,12 +48,18 @@ function buildDossierConfig(exportConfig, dietocalculoSeleccionado = null, theme
     plan:          Boolean(exportConfig.planNutricional),
     antropometria: Boolean(exportConfig.datosGenerales || exportConfig.graficaCompCorp),
     indices:       Boolean(exportConfig.tablasISAK || exportConfig.somatocarta),
-    // Claves granulares + Dietocálculo SMAE + Lista Intercambios UCV + Tema / Marca
+    // Claves granulares + Dietocálculo SMAE + Lista de Intercambios + Tema / Marca
     ...exportConfig,
     incluirDietocalculo:         hasSelectedDieto,
     dietocalculoId:              hasSelectedDieto ? (dietocalculoSeleccionado?.id || null) : null,
     dietocalculoSeleccionado:    hasSelectedDieto ? dietocalculoSeleccionado : null,
     incluirListaIntercambiosUCV: Boolean(exportConfig.incluirListaIntercambiosUCV),
+    intercambiosPaciente: {
+      excluidos: Array.isArray(intercambiosPaciente?.excluidos) ? intercambiosPaciente.excluidos : [],
+      notas_por_grupo: (intercambiosPaciente?.notas_por_grupo && typeof intercambiosPaciente.notas_por_grupo === 'object')
+        ? intercambiosPaciente.notas_por_grupo
+        : {},
+    },
     themeConfig: {
       colorPrimario:      normalizeHexColor(themeConfig?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
       estiloEncabezado:   themeConfig?.estiloEncabezado === 'banda' ? 'banda' : 'clean',
@@ -252,10 +269,14 @@ export default function ExportDashboardModal({
   isOpen,
   onClose,
   onExport,
+  pacienteId = null,
+  tenantId = null,
   pacienteNombre,
   listaDietocalculos = [],
   loadingDietocalculos = false,
   perfilProfesional = null,
+  intercambiosConfig = null,
+  onIntercambiosSaved = null,
 }) {
   const safeListaDieto = useMemo(
     () => (Array.isArray(listaDietocalculos) ? listaDietocalculos : []),
@@ -266,6 +287,13 @@ export default function ExportDashboardModal({
   const [config, setConfig] = useState(BASE_DEFAULT_CONFIG)
   const [selectedDietoId, setSelectedDietoId] = useState('')
   const [themeOpen, setThemeOpen] = useState(true)
+  const [personalizarOpen, setPersonalizarOpen] = useState(false)
+  const [loadingIntercambios, setLoadingIntercambios] = useState(false)
+  const [intercambiosPaciente, setIntercambiosPaciente] = useState({
+    excluidos: [],
+    notas_por_grupo: {},
+    _loaded: false,
+  })
   const [themeConfig, setThemeConfig] = useState(() => {
     const saved = loadPdfThemePrefs()
     return {
@@ -279,6 +307,48 @@ export default function ExportDashboardModal({
 
   const userTouchedDietoRef = useRef(false)
   const userTouchedLogoRef = useRef(false)
+
+  // Cargar personalización de intercambios del paciente cuando se abre el modal
+  useEffect(() => {
+    if (!isOpen) {
+      setPersonalizarOpen(false)
+      return
+    }
+    if (intercambiosConfig && intercambiosConfig._loaded) {
+      setIntercambiosPaciente(intercambiosConfig)
+      return
+    }
+    if (!pacienteId) {
+      setIntercambiosPaciente({ excluidos: [], notas_por_grupo: {}, _loaded: true })
+      return
+    }
+    let cancelled = false
+    setLoadingIntercambios(true)
+    supabase
+      .from('intercambios_paciente')
+      .select('excluidos, notas_por_grupo')
+      .eq('paciente_id', pacienteId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          console.warn('No se pudo cargar intercambios_paciente:', error.message)
+          setIntercambiosPaciente({ excluidos: [], notas_por_grupo: {}, _loaded: false })
+        } else if (data) {
+          setIntercambiosPaciente({
+            excluidos: Array.isArray(data.excluidos) ? data.excluidos : [],
+            notas_por_grupo: (data.notas_por_grupo && typeof data.notas_por_grupo === 'object') ? data.notas_por_grupo : {},
+            _loaded: true,
+          })
+        } else {
+          setIntercambiosPaciente({ excluidos: [], notas_por_grupo: {}, _loaded: true })
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingIntercambios(false)
+      })
+    return () => { cancelled = true }
+  }, [isOpen, pacienteId, intercambiosConfig])
 
   // Reiniciar estado limpio y rehidratar preferencias al abrir
   useEffect(() => {
@@ -340,6 +410,27 @@ export default function ExportDashboardModal({
     () => safeListaDieto.find(d => d.id === selectedDietoId) || safeListaDieto[0] || null,
     [safeListaDieto, selectedDietoId]
   )
+
+  const {
+    cleanExcluidosIntercambios,
+    activosIntercambios,
+    notasIntercambiosCount,
+    isIntercambiosPersonalizada,
+  } = useMemo(() => {
+    const validSet = new Set(ALL_ALIMENTOS_INTERCAMBIOS_IDS)
+    const rawEx = Array.isArray(intercambiosPaciente?.excluidos) ? intercambiosPaciente.excluidos : []
+    const cleanEx = rawEx.filter(id => validSet.has(id))
+    const rawNotas = (intercambiosPaciente?.notas_por_grupo && typeof intercambiosPaciente.notas_por_grupo === 'object')
+      ? intercambiosPaciente.notas_por_grupo
+      : {}
+    const notasCount = Object.values(rawNotas).filter(v => typeof v === 'string' && v.trim().length > 0).length
+    return {
+      cleanExcluidosIntercambios: cleanEx,
+      activosIntercambios: TOTAL_ALIMENTOS_INTERCAMBIOS - cleanEx.length,
+      notasIntercambiosCount: notasCount,
+      isIntercambiosPersonalizada: cleanEx.length > 0,
+    }
+  }, [intercambiosPaciente])
 
   if (!isOpen) return null
 
@@ -627,7 +718,7 @@ export default function ExportDashboardModal({
     previewPages.push({
       key: 'intercambios-ucv',
       title: 'Lista de Intercambios de Alimentos',
-      tag: '6 Listas',
+      tag: `${activosIntercambios}/${TOTAL_ALIMENTOS_INTERCAMBIOS}`,
       render: () => (
         <div className="space-y-1.5">
           <div className="grid grid-cols-2 gap-1.5">
@@ -645,8 +736,12 @@ export default function ExportDashboardModal({
             ))}
           </div>
           <div className="flex items-center justify-between text-[8px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/80 text-slate-500">
-            <span>Medidas prácticas y gramajes (g / cc)</span>
-            <span className="font-bold" style={{ color: primaryColor }}>Pág. 2–10</span>
+            <span>
+              {isIntercambiosPersonalizada ? `Personalizada (${activosIntercambios} activos)` : `Lista completa (${TOTAL_ALIMENTOS_INTERCAMBIOS})`}
+            </span>
+            <span className="font-bold" style={{ color: primaryColor }}>
+              {notasIntercambiosCount > 0 ? `${notasIntercambiosCount} nota(s)` : 'Medidas g/cc'}
+            </span>
           </div>
         </div>
       ),
@@ -660,7 +755,12 @@ export default function ExportDashboardModal({
 
   const handleExport = () => {
     if (activeSectionsCount === 0) return
-    onExport(buildDossierConfig(config, selectedDietocalculo, themeConfig))
+    onExport(
+      buildDossierConfig(config, selectedDietocalculo, themeConfig, {
+        excluidos: cleanExcluidosIntercambios,
+        notas_por_grupo: intercambiosPaciente?.notas_por_grupo || {},
+      })
+    )
   }
 
   return (
@@ -1051,11 +1151,55 @@ export default function ExportDashboardModal({
                   checked={Boolean(config.incluirListaIntercambiosUCV)}
                   onChange={setKey('incluirListaIntercambiosUCV')}
                   badge={
-                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
-                      6 grupos
-                    </span>
+                    loadingIntercambios ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        Cargando…
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        <span
+                          className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+                            isIntercambiosPersonalizada
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {isIntercambiosPersonalizada
+                            ? `Personalizada · ${activosIntercambios}/${TOTAL_ALIMENTOS_INTERCAMBIOS}`
+                            : `Completa · ${TOTAL_ALIMENTOS_INTERCAMBIOS}/${TOTAL_ALIMENTOS_INTERCAMBIOS}`}
+                        </span>
+                        {notasIntercambiosCount > 0 && (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-800">
+                            {notasIntercambiosCount === 1 ? 'Con nota' : `Con notas (${notasIntercambiosCount})`}
+                          </span>
+                        )}
+                      </span>
+                    )
                   }
-                />
+                >
+                  {pacienteId && (
+                    <div
+                      className="mt-2.5 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[11px] text-slate-500 font-medium">
+                        Excluir alimentos no indicados o añadir notas por grupo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setPersonalizarOpen(true)
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-teal-200 text-teal-700 hover:bg-teal-50 text-xs font-bold shadow-2xs transition-colors cursor-pointer shrink-0"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        Personalizar
+                      </button>
+                    </div>
+                  )}
+                </SectionCard>
               </div>
             </div>
 
@@ -1289,6 +1433,22 @@ export default function ExportDashboardModal({
         </div>
 
       </div>
+
+      {/* Modal secundario de personalización por paciente */}
+      {personalizarOpen && (
+        <ModalPersonalizarIntercambios
+          isOpen={personalizarOpen}
+          onClose={() => setPersonalizarOpen(false)}
+          pacienteId={pacienteId}
+          tenantId={tenantId}
+          pacienteNombre={pacienteNombre}
+          initialConfig={intercambiosPaciente}
+          onSaved={(saved) => {
+            setIntercambiosPaciente(saved)
+            onIntercambiosSaved?.(saved)
+          }}
+        />
+      )}
     </div>
   )
 }
