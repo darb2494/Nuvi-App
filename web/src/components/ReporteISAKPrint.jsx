@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react'
 import { Dumbbell } from 'lucide-react'
+import { buildCredencialesLinea, loadPdfThemePrefs } from '../lib/pdfBranding'
 
 // Utilidad para forzar márgenes y layout A4 en @media print
 // La cabecera fija y el footer fijo requieren márgenes en el body o en el wrapper
@@ -38,11 +39,17 @@ const printStyles = `
   }
 `
 
-const ReporteISAKPrint = forwardRef(({ data, calc, config }, ref) => {
+const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional }, ref) => {
   if (!data || !calc) return null
 
   const { form } = data
   const fecha = form.fechaMedicion || new Date().toISOString().split('T')[0]
+  const theme = loadPdfThemePrefs()
+  const primaryColor = theme?.colorPrimario || '#0d9488'
+  const nombreEspecialista = perfilProfesional?.nombre_completo || 'Especialista en Nutrición'
+  const credenciales = buildCredencialesLinea(perfilProfesional)
+  const hasFirma = Boolean(perfilProfesional?.firma_url)
+  const hasSello = Boolean(perfilProfesional?.sello_url)
   
   // Helpers
   const fmt = (val, dec = 1) => (val != null && isFinite(val) ? Number(val).toFixed(dec).replace('.', ',') : '--')
@@ -52,25 +59,68 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config }, ref) => {
       <style>{printStyles}</style>
 
       {/* REPEATING HEADER */}
-      <div className="print-header flex items-center justify-between border-b-2 border-teal-600 pb-2 bg-white z-50">
-        <div className="flex items-center gap-2">
-          <Dumbbell className="w-6 h-6 text-teal-600" />
-          <div>
+      <div
+        className="print-header flex items-center justify-between pb-2 bg-white z-50"
+        style={{ borderBottomWidth: '2px', borderBottomStyle: 'solid', borderBottomColor: primaryColor }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {perfilProfesional?.avatar_url ? (
+            <img
+              src={perfilProfesional.avatar_url}
+              alt={nombreEspecialista}
+              className="w-9 h-9 rounded-full object-cover shrink-0 border"
+              style={{ borderColor: primaryColor }}
+            />
+          ) : (
+            <Dumbbell className="w-6 h-6 shrink-0" style={{ color: primaryColor }} />
+          )}
+          <div className="min-w-0">
             <h1 className="text-lg font-black text-slate-900 leading-none">Antropometría ISAK</h1>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Expediente Clínico Nuvi</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest mt-0.5" style={{ color: primaryColor }}>
+              {perfilProfesional?.clinica || 'Expediente Clínico'}
+            </p>
           </div>
         </div>
-        <div className="text-right">
+        <div className="text-right shrink-0">
           <p className="text-xs font-bold text-slate-800">Fecha: {fecha}</p>
-          <p className="text-[10px] text-slate-500 font-medium">Evaluado por: Lic. Grecia Bethencourt</p>
+          <p className="text-[10px] text-slate-700 font-semibold">
+            Evaluado por: {nombreEspecialista}
+            {perfilProfesional?.especialidad ? ` · ${perfilProfesional.especialidad}` : ''}
+          </p>
+          {credenciales && (
+            <p className="text-[9px] text-slate-500 font-medium">{credenciales}</p>
+          )}
         </div>
       </div>
 
       {/* REPEATING FOOTER */}
-      <div className="print-footer flex flex-col items-center justify-end bg-white z-50 pt-2 border-t border-slate-200">
-        <div className="w-48 border-t border-slate-400 mb-1"></div>
-        <p className="text-[10px] font-bold text-slate-700">Firma del Especialista</p>
-        <p className="text-[9px] text-slate-400">Generado automáticamente vía Nuvi</p>
+      <div className="print-footer flex flex-col items-center justify-end bg-white z-50 pt-1.5 border-t border-slate-200">
+        {(hasFirma || hasSello) && (
+          <div className="flex items-center justify-center gap-4 mb-0.5">
+            {hasFirma && (
+              <img
+                src={perfilProfesional.firma_url}
+                alt="Firma"
+                className="max-h-9 max-w-[110px] object-contain mix-blend-multiply"
+              />
+            )}
+            {hasSello && (
+              <img
+                src={perfilProfesional.sello_url}
+                alt="Sello"
+                className="max-h-9 max-w-[90px] object-contain mix-blend-multiply"
+              />
+            )}
+          </div>
+        )}
+        <div className="w-64 border-t border-slate-400 mb-0.5"></div>
+        <p className="text-[10px] font-bold text-slate-800">
+          {nombreEspecialista}
+          {perfilProfesional?.especialidad ? ` · ${perfilProfesional.especialidad}` : ''}
+        </p>
+        {credenciales && (
+          <p className="text-[8.5px] text-slate-500 font-medium">{credenciales}</p>
+        )}
       </div>
 
       {/* CONTENT */}

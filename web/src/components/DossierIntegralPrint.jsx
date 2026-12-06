@@ -1143,7 +1143,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                 </div>
               )}
               <div
-                className="w-72 border-t-2 pt-2"
+                className="min-w-[280px] max-w-md border-t-2 pt-2 px-4"
                 style={{ borderTopColor: primaryColor }}
               >
                 <p className="text-xs font-black text-slate-900">{nombreEspecialista}</p>
@@ -1192,10 +1192,10 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                         />
                       )}
                     </div>
-                    <div className="text-right border-t border-slate-300 pt-1 min-w-[180px]">
+                    <div className="text-right border-t border-slate-300 pt-1 min-w-[220px] max-w-[380px]">
                       <p className="text-[10px] font-extrabold text-slate-800">{nombreEspecialista}</p>
                       {(perfil?.especialidad || acreditacion) && (
-                        <p className="text-[9px] text-slate-500">
+                        <p className="text-[9px] text-slate-500 leading-snug">
                           {[perfil?.especialidad, acreditacion].filter(Boolean).join(' · ')}
                         </p>
                       )}

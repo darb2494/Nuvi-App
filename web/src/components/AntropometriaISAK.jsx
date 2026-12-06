@@ -7,6 +7,7 @@ import { useReactToPrint } from 'react-to-print'
 import { supabase } from '../lib/supabaseClient'
 import ReporteISAKPrint from './ReporteISAKPrint'
 import { esMasculino, normalizeGenero } from '../lib/genero'
+import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ZAxis, ReferenceLine
@@ -498,6 +499,7 @@ export default function AntropometriaISAK({
 
   // PARTE 1 & 4: ESTADO Y REFERENCIA PARA EXPORTACIÓN PDF
   const [showPrintModal, setShowPrintModal] = useState(false)
+  const [perfilProfesional, setPerfilProfesional] = useState(null)
   const [printConfig, setPrintConfig] = useState({
     resumen: true,
     composicion: true,
@@ -505,6 +507,12 @@ export default function AntropometriaISAK({
     indices: false
   })
   const printRef = useRef(null)
+
+  useEffect(() => {
+    fetchPerfilProfesionalActual().then(p => {
+      if (p) setPerfilProfesional(p)
+    })
+  }, [])
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `Reporte_ISAK_${form.fechaMedicion || 'Export'}`,
@@ -1303,7 +1311,13 @@ export default function AntropometriaISAK({
 
       {/* PARTE 2: COMPONENTE DE IMPRESIÓN (Plantilla renderizada fuera de pantalla) */}
       <div className="hidden print:block">
-        <ReporteISAKPrint ref={printRef} data={{ form, history }} calc={calc} config={printConfig} />
+        <ReporteISAKPrint
+          ref={printRef}
+          data={{ form, history }}
+          calc={calc}
+          config={printConfig}
+          perfilProfesional={perfilProfesional}
+        />
       </div>
 
     </div>

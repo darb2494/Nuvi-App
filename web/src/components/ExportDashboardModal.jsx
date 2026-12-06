@@ -12,7 +12,7 @@ import {
   normalizeHexColor,
   hexToRgba,
   getInitials,
-  buildAcreditacionLinea,
+  buildCredencialesLinea,
 } from '../lib/pdfBranding'
 
 // ── Configuración por defecto del Dossier ────────────────────────────────────
@@ -614,7 +614,7 @@ export default function ExportDashboardModal({
   }
 
   const estimatedPages = previewPages.length
-  const acreditacion = buildAcreditacionLinea(perfilProfesional)
+  const credenciales = buildCredencialesLinea(perfilProfesional)
   const hasFirma = Boolean(perfilProfesional?.firma_url)
   const hasSello = Boolean(perfilProfesional?.sello_url)
 
@@ -1116,11 +1116,36 @@ export default function ExportDashboardModal({
                     <p className="text-[11px] font-semibold truncate" style={{ color: primaryColor }}>
                       {perfilProfesional?.especialidad || 'Configura tu especialidad en Ajustes'}
                     </p>
-                    {acreditacion && (
-                      <p className="text-[10px] text-slate-500 truncate mt-0.5">{acreditacion}</p>
+                    {perfilProfesional?.clinica && (
+                      <p className="text-[10px] text-slate-400 truncate">{perfilProfesional.clinica}</p>
                     )}
                   </div>
                 </div>
+
+                {/* Credenciales legales compactas (C.I., M.P.P.S., C.N.D.V.) */}
+                {credenciales ? (
+                  <div className="flex flex-wrap gap-1 pt-1.5 border-t border-slate-100">
+                    {perfilProfesional?.cedula && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        C.I.: {perfilProfesional.cedula}
+                      </span>
+                    )}
+                    {perfilProfesional?.mpps && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        M.P.P.S.: {perfilProfesional.mpps}
+                      </span>
+                    )}
+                    {perfilProfesional?.cndv && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        C.N.D.V.: {perfilProfesional.cndv}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-amber-600 font-medium pt-1.5 border-t border-slate-100">
+                    Sin C.I., M.P.P.S. ni C.N.D.V. registrados en Configuración.
+                  </p>
+                )}
 
                 {/* Indicadores de Firma y Sello digital */}
                 <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">

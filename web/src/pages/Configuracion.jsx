@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { User, Phone, AtSign, Globe, Save, UploadCloud, Building2, Briefcase } from 'lucide-react'
+import {
+  User, Phone, AtSign, Globe, Save, UploadCloud, Briefcase,
+  CreditCard, ShieldCheck, Award
+} from 'lucide-react'
 
 export default function Configuracion({ session }) {
   const [loading, setLoading] = useState(true)
@@ -9,6 +12,9 @@ export default function Configuracion({ session }) {
   const [perfil, setPerfil] = useState({
     nombre_completo: '',
     especialidad: '',
+    cedula: '',
+    mpps: '',
+    cndv: '',
     telefono_contacto: '',
     instagram_url: '',
     sitio_web_url: '',
@@ -38,7 +44,19 @@ export default function Configuracion({ session }) {
         throw error
       }
       if (data) {
-        setPerfil(data)
+        setPerfil({
+          nombre_completo:   data.nombre_completo || '',
+          especialidad:      data.especialidad || '',
+          cedula:            data.cedula || '',
+          mpps:              data.mpps || '',
+          cndv:              data.cndv || '',
+          telefono_contacto: data.telefono_contacto || '',
+          instagram_url:     data.instagram_url || '',
+          sitio_web_url:     data.sitio_web_url || '',
+          avatar_url:        data.avatar_url || '',
+          firma_url:         data.firma_url || '',
+          sello_url:         data.sello_url || '',
+        })
       }
     } catch (err) {
       console.error('Error al cargar el perfil:', err)
@@ -88,6 +106,9 @@ export default function Configuracion({ session }) {
         id: session.user.id,
         nombre_completo: perfil.nombre_completo,
         especialidad: perfil.especialidad,
+        cedula: perfil.cedula || '',
+        mpps: perfil.mpps || '',
+        cndv: perfil.cndv || '',
         telefono_contacto: perfil.telefono_contacto,
         instagram_url: perfil.instagram_url,
         sitio_web_url: perfil.sitio_web_url,
@@ -239,6 +260,64 @@ export default function Configuracion({ session }) {
                   placeholder="https://misitio.com"
                   className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* Subsección: Acreditaciones y Registro Profesional */}
+          <div className="pt-4 mt-2 border-t border-slate-100 space-y-3">
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                Acreditaciones y Registro Profesional
+              </h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Se mostrarán en el membrete y línea de firma de todos tus reportes PDF.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">C.I. (Cédula de Identidad)</label>
+                <div className="relative">
+                  <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    name="cedula"
+                    value={perfil.cedula}
+                    onChange={handleChange}
+                    placeholder="Ej. V-20.123.456"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">M.P.P.S. (Registro MS)</label>
+                <div className="relative">
+                  <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    name="mpps"
+                    value={perfil.mpps}
+                    onChange={handleChange}
+                    placeholder="Ej. 12345"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">C.N.D.V. (Colegio)</label>
+                <div className="relative">
+                  <Award className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    name="cndv"
+                    value={perfil.cndv}
+                    onChange={handleChange}
+                    placeholder="Ej. 4567"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
+                  />
+                </div>
               </div>
             </div>
           </div>

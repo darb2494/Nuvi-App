@@ -84,9 +84,26 @@ export function getInitials(name) {
     .toUpperCase()
 }
 
+export function buildCredencialesLinea(perfil = null) {
+  if (!perfil || typeof perfil !== 'object') return ''
+  const items = []
+  if (perfil.cedula && String(perfil.cedula).trim()) {
+    items.push(`C.I.: ${String(perfil.cedula).trim()}`)
+  }
+  if (perfil.mpps && String(perfil.mpps).trim()) {
+    items.push(`M.P.P.S.: ${String(perfil.mpps).trim()}`)
+  }
+  if (perfil.cndv && String(perfil.cndv).trim()) {
+    items.push(`C.N.D.V.: ${String(perfil.cndv).trim()}`)
+  }
+  return items.join(' · ')
+}
+
 export function buildAcreditacionLinea(perfil = null) {
   if (!perfil || typeof perfil !== 'object') return ''
+  const creds = buildCredencialesLinea(perfil)
   const parts = []
+  if (creds) parts.push(creds)
   if (perfil.colegio) parts.push(perfil.colegio)
   if (perfil.numero_colegiado) parts.push(`Col. / Reg. ${perfil.numero_colegiado}`)
   if (perfil.clinica) parts.push(perfil.clinica)
@@ -136,6 +153,9 @@ export async function fetchPerfilProfesionalActual() {
       id:                user.id,
       nombre_completo:   String(pp.nombre_completo || nameFromProfile || '').trim(),
       especialidad:      String(pp.especialidad || '').trim(),
+      cedula:            String(pp.cedula || '').trim(),
+      mpps:              String(pp.mpps || '').trim(),
+      cndv:              String(pp.cndv || '').trim(),
       // Columnas opcionales (si existen en perfiles_profesionales, se leen automáticamente; si no, quedan vacías)
       colegio:           String(pp.colegio || pp.colegio_profesional || '').trim(),
       numero_colegiado:  String(pp.numero_colegiado || pp.matricula || pp.registro_profesional || pp.cedula_profesional || '').trim(),
