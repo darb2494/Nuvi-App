@@ -108,6 +108,10 @@ export default function Configuracion({ session }) {
   }
 
   const handleSave = async () => {
+    if (!session?.user?.id) {
+      alert('Error al guardar los cambios: No se encontró una sesión de usuario activa.')
+      return
+    }
     setSaving(true)
     try {
       const payload = {
@@ -130,14 +134,15 @@ export default function Configuracion({ session }) {
 
       const { error } = await supabase
         .from('perfiles_profesionales')
-        .upsert(payload)
+        .upsert(payload, { onConflict: 'id' })
 
       if (error) throw error
       window.dispatchEvent(new CustomEvent('nuvi:perfil-profesional-updated', { detail: payload }))
       alert('¡Perfil profesional guardado correctamente!')
     } catch (err) {
       console.error('Error guardando perfil:', err)
-      alert('Error al guardar los cambios.')
+      const detail = [err?.message, err?.details, err?.hint].filter(Boolean).join(' — ')
+      alert(`Error al guardar los cambios: ${detail || 'Error desconocido al comunicarse con Supabase.'}`)
     } finally {
       setSaving(false)
     }
