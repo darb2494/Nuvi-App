@@ -170,18 +170,26 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
     : ''
   const showInformeAntropometrico = Boolean(activeConfig?.incluirInformeAntropometrico && informeUrls.length > 0)
   const showRecomendacionesGenerales = Boolean(activeConfig?.incluirRecomendacionesGenerales && recomendacionesSanitizadasHtml.length > 0)
+  const informeUrlsPage1 = showInformeAntropometrico ? informeUrls.slice(0, 2) : []
+  const informeUrlsExtra = showInformeAntropometrico ? informeUrls.slice(2) : []
+
+  const hasDatosGenerales = Boolean(activeConfig.datosGenerales ?? activeConfig.basicos)
+  const hasGraficaCompCorp = Boolean(activeConfig.graficaCompCorp)
+  const hasPage1Content = Boolean(hasDatosGenerales || hasGraficaCompCorp || showInformeAntropometrico)
+  const hasPlanSection = Boolean(activeConfig.planNutricional ?? activeConfig.plan)
+  const hasTablasISAKSection = Boolean(activeConfig.tablasISAK ?? activeConfig.antropometria)
+  const hasProgresoSection = Boolean(activeConfig.graficaProgreso)
+  const hasSomatocartaSection = Boolean(activeConfig.somatocarta ?? activeConfig.indices)
 
   const hasPriorSections = Boolean(
-    (activeConfig.datosGenerales ?? activeConfig.basicos) ||
-    (activeConfig.graficaCompCorp ?? activeConfig.antropometria) ||
-    (activeConfig.planNutricional ?? activeConfig.plan) ||
+    hasPage1Content ||
+    hasPlanSection ||
     showDietocalculo ||
-    (activeConfig.graficaProgreso ?? activeConfig.antropometria) ||
-    (activeConfig.tablasISAK ?? activeConfig.indices) ||
-    (activeConfig.somatocarta ?? activeConfig.indices)
+    hasProgresoSection ||
+    hasTablasISAKSection ||
+    hasSomatocartaSection
   )
-  const hasPriorBeforeInforme = hasPriorSections || showListaIntercambios
-  const hasPriorBeforeRecomendaciones = hasPriorBeforeInforme || showInformeAntropometrico
+  const hasPriorBeforeRecomendaciones = hasPriorSections || showListaIntercambios
 
   // Helper formateo estricto (nunca devuelve "0,0" por "" ni "Infinity")
   const fmt = (val, dec = 1) => {
@@ -404,35 +412,48 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               <div className="space-y-8 w-full">
 
         {/* ===================================================================
+            PÁGINA 1: DATOS GENERALES + COMPOSICIÓN CORPORAL + INFORME ANTROPOMÉTRICO
+            =================================================================== */}
+        {hasPage1Content && (
+          <div
+            className={
+              showInformeAntropometrico
+                ? `flex flex-col gap-3 w-full overflow-hidden ${
+                    theme.posicionFirmaSello === 'todas' ? 'h-[198mm]' : 'h-[210mm]'
+                  }`
+                : 'space-y-8 w-full'
+            }
+          >
+        {/* ===================================================================
             SECCIÓN 1: DATOS GENERALES Y RESUMEN ANTROPOMÉTRICO
             =================================================================== */}
-        {(activeConfig.datosGenerales ?? activeConfig.basicos) && (
-          <section className="no-break border border-slate-200 rounded-2xl p-6 bg-slate-50/40 print:border-slate-300 print:bg-white">
-            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+        {hasDatosGenerales && (
+          <section className={`no-break border border-slate-200 rounded-2xl ${showInformeAntropometrico ? 'p-4 shrink-0' : 'p-6'} bg-slate-50/40 print:border-slate-300 print:bg-white`}>
+            <div className={`flex items-center gap-2 ${showInformeAntropometrico ? 'mb-2.5 pb-1.5' : 'mb-4 pb-2'} border-b`} style={{ borderBottomColor: softBorder }}>
               <User className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 1. Datos Generales & Resumen Biométrico
               </h2>
             </div>
 
-            <div className="grid grid-cols-4 gap-4 mb-4 text-xs">
-              <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
+            <div className={`grid grid-cols-4 ${showInformeAntropometrico ? 'gap-2.5 mb-2.5' : 'gap-4 mb-4'} text-xs`}>
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 print:border-slate-300`}>
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Paciente</span>
                 <span className="font-bold text-slate-800 text-sm print:text-black">{nombrePaciente}</span>
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 print:border-slate-300`}>
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Edad / Sexo</span>
                 <span className="font-bold text-slate-800 text-sm print:text-black">
                   {edadTexto || 'N/A'} · {generoLabel(patientData.sexo)}
                 </span>
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 print:border-slate-300`}>
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">Estatura / Talla</span>
                 <span className="font-bold text-slate-800 text-sm print:text-black">
                   {talla !== null ? `${fmt(talla)} cm` : '--'}
                 </span>
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 print:border-slate-300`}>
                 <span className="block text-slate-400 font-semibold text-[10px] uppercase">IMC Actual</span>
                 <span className="font-bold text-sm print:text-black" style={{ color: primaryColor }}>
                   {imc !== '--' ? `${imc} kg/m²` : '--'}
@@ -440,31 +461,31 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-4 text-xs">
-              <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
+            <div className={`grid grid-cols-4 ${showInformeAntropometrico ? 'gap-2.5' : 'gap-4'} text-xs`}>
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 text-center print:border-slate-300`}>
                 <span className="block text-[10px] font-bold text-slate-500 uppercase">Peso Total</span>
-                <span className="text-xl font-black text-slate-900 mt-1 block print:text-black">
+                <span className={`${showInformeAntropometrico ? 'text-lg' : 'text-xl'} font-black text-slate-900 mt-0.5 block print:text-black`}>
                   {peso !== null ? `${fmt(peso)} kg` : '--'}
                 </span>
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 text-center print:border-slate-300`}>
                 <span className="block text-[10px] font-bold text-rose-600 uppercase print:text-gray-700">% Grasa Corporal</span>
-                <span className="text-xl font-black text-rose-600 mt-1 block print:text-black">
+                <span className={`${showInformeAntropometrico ? 'text-lg' : 'text-xl'} font-black text-rose-600 mt-0.5 block print:text-black`}>
                   {grasaPct !== null ? `${fmt(grasaPct)} %` : '--'}
                 </span>
                 {grasaKg !== null && (
                   <span className="text-[10px] text-slate-400 font-semibold">({fmt(grasaKg)} kg)</span>
                 )}
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 text-center print:border-slate-300`}>
                 <span className="block text-[10px] font-bold uppercase print:text-gray-700" style={{ color: primaryColor }}>Masa Muscular</span>
-                <span className="text-xl font-black mt-1 block print:text-black" style={{ color: primaryColor }}>
+                <span className={`${showInformeAntropometrico ? 'text-lg' : 'text-xl'} font-black mt-0.5 block print:text-black`} style={{ color: primaryColor }}>
                   {musculoKg !== null ? `${fmt(musculoKg)} kg` : '--'}
                 </span>
               </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200 text-center print:border-slate-300">
+              <div className={`bg-white ${showInformeAntropometrico ? 'p-2' : 'p-3'} rounded-xl border border-slate-200 text-center print:border-slate-300`}>
                 <span className="block text-[10px] font-bold text-indigo-600 uppercase print:text-gray-700">Índice C/C (ICC)</span>
-                <span className="text-xl font-black text-indigo-600 mt-1 block print:text-black">{icc}</span>
+                <span className={`${showInformeAntropometrico ? 'text-lg' : 'text-xl'} font-black text-indigo-600 mt-0.5 block print:text-black`}>{icc}</span>
               </div>
             </div>
           </section>
@@ -473,9 +494,9 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
         {/* ===================================================================
             SECCIÓN 2: GRÁFICAS DE COMPOSICIÓN CORPORAL (RECHARTS FIJO)
             =================================================================== */}
-        {activeConfig.graficaCompCorp && (
-          <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
-            <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
+        {hasGraficaCompCorp && (
+          <section className={`no-break border border-slate-200 rounded-2xl ${showInformeAntropometrico ? 'p-4 shrink-0' : 'p-6'} bg-white print:border-slate-300`}>
+            <div className={`flex items-center gap-2 ${showInformeAntropometrico ? 'mb-2.5 pb-1.5' : 'mb-4 pb-2'} border-b`} style={{ borderBottomColor: softBorder }}>
               <Dumbbell className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
                 2. Composición Corporal (% Grasa vs Masa Muscular)
@@ -483,18 +504,18 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             </div>
 
             {!hasCompData ? (
-              <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+              <div className="p-5 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
                 Sin evaluación de composición corporal registrada para este paciente.
               </div>
             ) : (
-            <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="flex flex-col md:flex-row items-center justify-between gap-5">
               {/* Gráfico Recharts con tamaño FIJO (NO ResponsiveContainer) y sin animación */}
               <div className="flex-shrink-0">
                 <BarChart
                   width={420}
-                  height={180}
+                  height={showInformeAntropometrico ? 155 : 180}
                   data={dataComposicion}
-                  margin={{ top: 15, right: 20, left: 0, bottom: 5 }}
+                  margin={{ top: 10, right: 20, left: 0, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis dataKey="name" stroke="#64748b" tick={{ fontSize: 10, fontWeight: 600 }} />
@@ -512,32 +533,32 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                 <table className="w-full text-xs text-left border border-slate-200 rounded-xl overflow-hidden print:border-slate-300">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold print:bg-slate-100">
                     <tr>
-                      <th className="py-2 px-3">Compartimento</th>
-                      <th className="py-2 px-3 text-right">Masa (kg)</th>
-                      <th className="py-2 px-3 text-right">% Peso</th>
+                      <th className="py-1.5 px-3">Compartimento</th>
+                      <th className="py-1.5 px-3 text-right">Masa (kg)</th>
+                      <th className="py-1.5 px-3 text-right">% Peso</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     <tr>
-                      <td className="py-2 px-3 font-bold flex items-center gap-1.5" style={{ color: primaryColor }}>
+                      <td className="py-1.5 px-3 font-bold flex items-center gap-1.5" style={{ color: primaryColor }}>
                         <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: primaryColor }} /> Masa Muscular
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{musculoKg !== null ? `${fmt(musculoKg)} kg` : '--'}</td>
-                      <td className="py-2 px-3 text-right font-semibold">{peso && musculoKg !== null ? `${fmt((musculoKg / peso) * 100)} %` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-black">{musculoKg !== null ? `${fmt(musculoKg)} kg` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-semibold">{peso && musculoKg !== null ? `${fmt((musculoKg / peso) * 100)} %` : '--'}</td>
                     </tr>
                     <tr>
-                      <td className="py-2 px-3 font-bold text-rose-600 flex items-center gap-1.5">
+                      <td className="py-1.5 px-3 font-bold text-rose-600 flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Masa Grasa
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{grasaKg !== null ? `${fmt(grasaKg)} kg` : '--'}</td>
-                      <td className="py-2 px-3 text-right font-semibold">{grasaPct !== null ? `${fmt(grasaPct)} %` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-black">{grasaKg !== null ? `${fmt(grasaKg)} kg` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-semibold">{grasaPct !== null ? `${fmt(grasaPct)} %` : '--'}</td>
                     </tr>
                     <tr>
-                      <td className="py-2 px-3 font-bold text-blue-600 flex items-center gap-1.5">
+                      <td className="py-1.5 px-3 font-bold text-blue-600 flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" /> Tejido Residual / Óseo
                       </td>
-                      <td className="py-2 px-3 text-right font-black">{masaResidualKg !== null ? `${fmt(masaResidualKg)} kg` : '--'}</td>
-                      <td className="py-2 px-3 text-right font-semibold">{peso && masaResidualKg !== null ? `${fmt((masaResidualKg / peso) * 100)} %` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-black">{masaResidualKg !== null ? `${fmt(masaResidualKg)} kg` : '--'}</td>
+                      <td className="py-1.5 px-3 text-right font-semibold">{peso && masaResidualKg !== null ? `${fmt((masaResidualKg / peso) * 100)} %` : '--'}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -548,10 +569,131 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
         )}
 
         {/* ===================================================================
+            INFORME ANTROPOMÉTRICO (EN PÁGINA 1, AJUSTADO AL ESPACIO RESTANTE)
+            =================================================================== */}
+        {showInformeAntropometrico && (
+          <section
+            className="flex-1 min-h-0 flex flex-col border rounded-2xl p-3.5 bg-white overflow-hidden"
+            style={{
+              borderColor: softBorder,
+              WebkitPrintColorAdjust: 'exact',
+              printColorAdjust: 'exact',
+            }}
+          >
+            <div
+              className="shrink-0 flex items-center justify-between gap-2 border-b pb-1.5"
+              style={{
+                borderBottomColor: primaryColor,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
+                <h2
+                  className="text-xs font-black uppercase tracking-wider"
+                  style={{ color: primaryColor }}
+                >
+                  INFORME ANTROPOMÉTRICO
+                </h2>
+              </div>
+              {informeUrls.length > 1 && (
+                <span
+                  className="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: softBg,
+                    color: primaryColor,
+                    border: `1px solid ${softBorder}`,
+                    WebkitPrintColorAdjust: 'exact',
+                    printColorAdjust: 'exact',
+                  }}
+                >
+                  {informeUrlsExtra.length > 0
+                    ? `Hojas 1–2 de ${informeUrls.length}`
+                    : `${informeUrls.length} hojas`}
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden mt-2">
+              {informeUrlsPage1.length === 1 ? (
+                <img
+                  src={informeUrlsPage1[0]}
+                  alt="Informe Antropométrico"
+                  className="w-full h-full object-contain mx-auto"
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-2 h-full w-full min-h-0 overflow-hidden">
+                  {informeUrlsPage1.map((imgUrl, idx) => (
+                    <div key={`p1-img-${idx}`} className="w-full h-full min-h-0 flex items-center justify-center overflow-hidden">
+                      <img
+                        src={imgUrl}
+                        alt={`Informe Antropométrico ${idx + 1}`}
+                        className="w-full h-full object-contain mx-auto"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+          </div>
+        )}
+
+        {/* Hojas adicionales del Informe Antropométrico si el paciente subió más de 2 imágenes */}
+        {informeUrlsExtra.map((imgUrl, idx) => (
+          <section
+            key={`informe-extra-${idx}`}
+            className="page-break print:break-before-page no-break break-inside-avoid rounded-2xl border bg-white p-5 space-y-4"
+            style={{
+              borderColor: softBorder,
+              WebkitPrintColorAdjust: 'exact',
+              printColorAdjust: 'exact',
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-3 border-b pb-2.5"
+              style={{
+                borderBottomColor: primaryColor,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
+                <h2 className="text-sm font-black uppercase tracking-wider" style={{ color: primaryColor }}>
+                  INFORME ANTROPOMÉTRICO (CONTINUACIÓN)
+                </h2>
+              </div>
+              <span
+                className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor: softBg,
+                  color: primaryColor,
+                  border: `1px solid ${softBorder}`,
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+              >
+                Hoja {idx + 3} de {informeUrls.length}
+              </span>
+            </div>
+            <div className="flex items-center justify-center bg-white rounded-xl p-2">
+              <img
+                src={imgUrl}
+                alt={`Informe Antropométrico ${idx + 3}`}
+                className="w-full max-h-[210mm] object-contain mx-auto"
+              />
+            </div>
+          </section>
+        ))}
+
+        {/* ===================================================================
             SECCIÓN 3: PLAN NUTRICIONAL (GRID DE MACROS + BLOQUES DE COMIDA)
             =================================================================== */}
-        {(activeConfig.planNutricional ?? activeConfig.plan) && (
-          <section className="page-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300 w-full">
+        {hasPlanSection && (
+          <section className={`${hasPage1Content ? 'page-break print:break-before-page ' : ''}border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300 w-full`}>
             <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
               <Utensils className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
@@ -883,8 +1025,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
         {/* ===================================================================
             SECCIÓN 4: GRÁFICA DE PROGRESO HISTÓRICO (RECHARTS FIJO)
             =================================================================== */}
-        {activeConfig.graficaProgreso && (
-          <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
+        {hasProgresoSection && (
+          <section className={`${hasPage1Content && !hasPlanSection && !showDietocalculo ? 'page-break print:break-before-page ' : ''}no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300`}>
             <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
               <TrendingUp className="w-5 h-5" style={{ color: primaryColor }} />
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
@@ -1079,7 +1221,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
           const somatoLabelReal = patientData.somatoLabel || patientData.somatotipo || null
 
           return (
-            <section className="no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300">
+            <section className={`${hasPage1Content && !hasPlanSection && !showDietocalculo && !hasProgresoSection && !hasTablasISAKSection ? 'page-break print:break-before-page ' : ''}no-break border border-slate-200 rounded-2xl p-6 bg-white print:border-slate-300`}>
               <div className="flex items-center gap-2 mb-4 border-b pb-2" style={{ borderBottomColor: softBorder }}>
                 <Compass className="w-5 h-5" style={{ color: primaryColor }} />
                 <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider print:text-black">
@@ -1503,65 +1645,6 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             </div>
           </section>
         )}
-
-        {/* ===================================================================
-            SECCIÓN 8: INFORME ANTROPOMÉTRICO EXTERNO (IMÁGENES)
-            =================================================================== */}
-        {showInformeAntropometrico && informeUrls.map((imgUrl, imgIdx) => {
-          const forcePageBreak = imgIdx > 0 || hasPriorBeforeInforme
-          return (
-            <section
-              key={`informe-antropo-${imgIdx}`}
-              className={`${forcePageBreak ? 'print:break-before-page page-break ' : ''}no-break break-inside-avoid rounded-2xl border bg-white p-5 space-y-4`}
-              style={{
-                borderColor: softBorder,
-                WebkitPrintColorAdjust: 'exact',
-                printColorAdjust: 'exact',
-              }}
-            >
-              <div
-                className="flex items-center justify-between gap-3 border-b pb-2.5"
-                style={{
-                  borderBottomColor: primaryColor,
-                  WebkitPrintColorAdjust: 'exact',
-                  printColorAdjust: 'exact',
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <ImageIcon className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
-                  <h2
-                    className="text-sm font-black uppercase tracking-wider"
-                    style={{ color: primaryColor }}
-                  >
-                    INFORME ANTROPOMÉTRICO
-                  </h2>
-                </div>
-                {informeUrls.length > 1 && (
-                  <span
-                    className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: softBg,
-                      color: primaryColor,
-                      border: `1px solid ${softBorder}`,
-                      WebkitPrintColorAdjust: 'exact',
-                      printColorAdjust: 'exact',
-                    }}
-                  >
-                    Hoja {imgIdx + 1} de {informeUrls.length}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-center bg-white rounded-xl p-2">
-                <img
-                  src={imgUrl}
-                  alt={`Informe Antropométrico ${imgIdx + 1}`}
-                  className="w-full max-h-[215mm] object-contain mx-auto"
-                />
-              </div>
-            </section>
-          )
-        })}
 
         {/* ===================================================================
             SECCIÓN 9: RECOMENDACIONES GENERALES (SIEMPRE LA ÚLTIMA PÁGINA)

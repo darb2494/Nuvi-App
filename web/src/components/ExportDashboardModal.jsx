@@ -639,15 +639,27 @@ export default function ExportDashboardModal({
 
   // Construir hojas activas para la Vista Previa Gráfica en el orden exacto del PDF
   const previewPages = []
-  if (config.datosGenerales || config.graficaCompCorp) {
-    previewPages.push({
-      key: 'portada',
-      title: config.datosGenerales && config.graficaCompCorp
-        ? 'Portada + Composición Corporal'
+  const showInformeOnPage1 = Boolean(config.incluirInformeAntropometrico && hasInformeAntropometrico)
+  if (config.datosGenerales || config.graficaCompCorp || showInformeOnPage1) {
+    const page1Parts = [
+      config.datosGenerales && 'Portada',
+      config.graficaCompCorp && 'Comp. Corporal',
+      showInformeOnPage1 && 'Informe Antropométrico',
+    ].filter(Boolean)
+    const page1Title = page1Parts.length === 3
+      ? 'Portada + Comp. Corporal + Informe'
+      : page1Parts.length === 2
+        ? page1Parts.join(' + ')
         : config.datosGenerales
           ? 'Datos Generales & Biométricos'
-          : 'Composición Corporal',
-      tag: 'Inicio',
+          : config.graficaCompCorp
+            ? 'Composición Corporal'
+            : 'Informe Antropométrico'
+
+    previewPages.push({
+      key: 'portada',
+      title: page1Title,
+      tag: 'Página 1',
       render: () => (
         <div className="space-y-1.5">
           {config.datosGenerales && (
@@ -674,9 +686,41 @@ export default function ExportDashboardModal({
               </div>
             </div>
           )}
+          {showInformeOnPage1 && (
+            <div
+              className={`rounded border border-dashed flex items-center justify-center gap-1.5 transition-all ${
+                config.datosGenerales || config.graficaCompCorp ? 'h-7' : 'h-14'
+              }`}
+              style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+            >
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[8px] font-bold truncate">
+                Informe Antropométrico ({informeUrls.length > 2 ? 'hojas 1–2' : informeUrls.length === 1 ? '1 imagen' : '2 imágenes'})
+              </span>
+            </div>
+          )}
         </div>
       ),
     })
+
+    if (showInformeOnPage1 && informeUrls.length > 2) {
+      previewPages.push({
+        key: 'informe-extra',
+        title: 'Informe Antropométrico (Cont.)',
+        tag: `+${informeUrls.length - 2} hoja(s)`,
+        render: () => (
+          <div
+            className="h-9 rounded border border-dashed flex items-center justify-center gap-1.5"
+            style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+          >
+            <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+            <span className="text-[8px] font-bold">
+              Hojas adicionales ({informeUrls.length - 2})
+            </span>
+          </div>
+        ),
+      })
+    }
   }
 
   if (config.planNutricional) {
@@ -848,25 +892,6 @@ export default function ExportDashboardModal({
               {notasIntercambiosCount > 0 ? `${notasIntercambiosCount} nota(s)` : 'Medidas g/cc'}
             </span>
           </div>
-        </div>
-      ),
-    })
-  }
-
-  if (config.incluirInformeAntropometrico && hasInformeAntropometrico) {
-    previewPages.push({
-      key: 'informe-antropometrico',
-      title: 'Informe Antropométrico',
-      tag: informeUrls.length > 1 ? `${informeUrls.length} hojas` : 'Imagen',
-      render: () => (
-        <div
-          className="h-9 rounded border border-dashed flex items-center justify-center gap-1.5"
-          style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
-        >
-          <ImageIcon className="w-3.5 h-3.5" />
-          <span className="text-[8px] font-bold">
-            {informeUrls.length === 1 ? '1 imagen adjunta' : `${informeUrls.length} imágenes adjuntas`}
-          </span>
         </div>
       ),
     })
@@ -1205,6 +1230,32 @@ export default function ExportDashboardModal({
                   onChange={setKey('graficaCompCorp')}
                 />
                 <SectionCard
+                  icon={ImageIcon}
+                  title="Informe Antropométrico"
+                  description="Se incluye en la Página 1 debajo de Composición Corporal"
+                  checked={hasInformeAntropometrico && config.incluirInformeAntropometrico}
+                  onChange={setKey('incluirInformeAntropometrico')}
+                  disabled={!hasInformeAntropometrico}
+                  badge={
+                    loadingAnexos ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        Verificando…
+                      </span>
+                    ) : hasInformeAntropometrico ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        Disponible ({informeUrls.length})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600">
+                        <AlertCircle className="w-2.5 h-2.5" />
+                        Sin imagen cargada
+                      </span>
+                    )
+                  }
+                />
+                <SectionCard
                   icon={TrendingUp}
                   title="Gráfica de Progreso Histórico"
                   description="Curva evolutiva de peso, grasa y músculo entre consultas"
@@ -1390,33 +1441,6 @@ export default function ExportDashboardModal({
                 </span>
               </div>
               <div className="space-y-2">
-                <SectionCard
-                  icon={ImageIcon}
-                  title="Informe Antropométrico"
-                  description="Imagen(es) externas cargadas al final de Antropometría ISAK"
-                  checked={hasInformeAntropometrico && config.incluirInformeAntropometrico}
-                  onChange={setKey('incluirInformeAntropometrico')}
-                  disabled={!hasInformeAntropometrico}
-                  badge={
-                    loadingAnexos ? (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                        Verificando…
-                      </span>
-                    ) : hasInformeAntropometrico ? (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
-                        Disponible ({informeUrls.length})
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600">
-                        <AlertCircle className="w-2.5 h-2.5" />
-                        Sin imagen cargada
-                      </span>
-                    )
-                  }
-                />
-
                 <SectionCard
                   icon={FileText}
                   title="Recomendaciones Generales"
