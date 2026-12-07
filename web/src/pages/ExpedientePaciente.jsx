@@ -839,7 +839,7 @@ export default function ExpedientePaciente() {
             PESTAÑA: EVOLUCIÓN
             ================================================================ */}
         {activeTab === 'evolucion' && (
-          <HistorialEvolucion pacienteId={id} />
+          <HistorialEvolucion pacienteId={id} tenantId={paciente?.tenant_id} />
         )}
 
 
@@ -928,6 +928,7 @@ export default function ExpedientePaciente() {
             themeConfig={printConfig?.themeConfig}
             perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
+            dossierAnexos={printConfig?.dossierAnexos}
             datos={datosTotalesDelPaciente}
             data={datosTotalesDelPaciente}
           />

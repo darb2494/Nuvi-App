@@ -753,6 +753,7 @@ export default function HistorialPlanes({ pacienteId, paciente, pacienteData, on
             themeConfig={printConfig?.themeConfig}
             perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
+            dossierAnexos={printConfig?.dossierAnexos}
             datos={datosParaImprimir}
             data={datosParaImprimir}
           />

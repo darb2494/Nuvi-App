@@ -1,13 +1,20 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import {
   Save, FlaskConical, Ruler, Dumbbell, Activity,
-  ChevronDown, ChevronUp, Check, Info, BarChart2, Printer, X, AlertTriangle
+  ChevronDown, ChevronUp, Check, Info, BarChart2, Printer, X, AlertTriangle,
+  Image as ImageIcon, Upload, Trash2, Loader2, AlertCircle
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import { supabase } from '../lib/supabaseClient'
 import ReporteISAKPrint from './ReporteISAKPrint'
 import { esMasculino, normalizeGenero } from '../lib/genero'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
+import {
+  STORAGE_BUCKET_ANEXOS,
+  fetchDossierAnexosPaciente,
+  saveInformeAntropometricoUrls,
+  extractStoragePathFromPublicUrl,
+} from '../lib/dossierAnexos'
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ZAxis, ReferenceLine
@@ -585,6 +592,114 @@ export default function AntropometriaISAK({
 
   const [saving, setSaving]   = useState(false)
   const [savedOk, setSavedOk] = useState(false)
+
+  // Informe Antropométrico Externo (Imágenes en Storage + dossier_anexos_paciente)
+  const [informeUrls, setInformeUrls] = useState([])
+  const [loadingInformeImgs, setLoadingInformeImgs] = useState(false)
+  const [uploadingInformeImg, setUploadingInformeImg] = useState(false)
+  const [informeSavedOk, setInformeSavedOk] = useState(false)
+  const [informeError, setInformeError] = useState(null)
+
+  useEffect(() => {
+    if (!pacienteId) {
+      setInformeUrls([])
+      return
+    }
+    let cancelled = false
+    setLoadingInformeImgs(true)
+    setInformeError(null)
+    fetchDossierAnexosPaciente(pacienteId)
+      .then((anexos) => {
+        if (!cancelled) setInformeUrls(anexos.informe_antropometrico_urls || [])
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('No se pudieron cargar las imágenes del informe antropométrico:', err)
+          setInformeError(err?.message || 'No se pudieron cargar las imágenes guardadas.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInformeImgs(false)
+      })
+    return () => { cancelled = true }
+  }, [pacienteId])
+
+  const handleUploadInformeImgs = async (e) => {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (files.length === 0 || !pacienteId) return
+
+    const allowed = new Set(['image/png', 'image/jpeg', 'image/webp'])
+    const invalid = files.find(f => !allowed.has(f.type))
+    if (invalid) {
+      setInformeError('Solo se permiten imágenes PNG, JPG/JPEG o WEBP.')
+      return
+    }
+
+    setUploadingInformeImg(true)
+    setInformeError(null)
+    setInformeSavedOk(false)
+
+    try {
+      const uploadedUrls = []
+      const baseTs = Date.now()
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i]
+        const rawExt = file.name.split('.').pop()?.toLowerCase() || 'png'
+        const safeExt = ['png', 'jpg', 'jpeg', 'webp'].includes(rawExt) ? rawExt : 'png'
+        const filePath = `informes-antropometricos/${pacienteId}/${baseTs}_${i}_${crypto.randomUUID().slice(0, 8)}.${safeExt}`
+
+        const { error: uploadError } = await supabase.storage
+          .from(STORAGE_BUCKET_ANEXOS)
+          .upload(filePath, file, { upsert: true, contentType: file.type })
+
+        if (uploadError) throw uploadError
+
+        const { data: pubData } = supabase.storage
+          .from(STORAGE_BUCKET_ANEXOS)
+          .getPublicUrl(filePath)
+
+        if (pubData?.publicUrl) {
+          uploadedUrls.push(pubData.publicUrl)
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        const nextUrls = [...informeUrls, ...uploadedUrls]
+        const saved = await saveInformeAntropometricoUrls(pacienteId, tenantId, nextUrls)
+        setInformeUrls(saved.informe_antropometrico_urls || nextUrls)
+        setInformeSavedOk(true)
+        setTimeout(() => setInformeSavedOk(false), 3500)
+      }
+    } catch (err) {
+      console.error('Error al subir imagen de informe antropométrico:', err)
+      setInformeError(err?.message || 'Error al subir la imagen. Verifica los permisos de Storage y de la tabla.')
+    } finally {
+      setUploadingInformeImg(false)
+    }
+  }
+
+  const handleRemoveInformeImg = async (urlToRemove) => {
+    if (!pacienteId) return
+    setUploadingInformeImg(true)
+    setInformeError(null)
+    setInformeSavedOk(false)
+    try {
+      const nextUrls = informeUrls.filter(u => u !== urlToRemove)
+      const saved = await saveInformeAntropometricoUrls(pacienteId, tenantId, nextUrls)
+      setInformeUrls(saved.informe_antropometrico_urls || nextUrls)
+
+      const storagePath = extractStoragePathFromPublicUrl(urlToRemove, STORAGE_BUCKET_ANEXOS)
+      if (storagePath) {
+        await supabase.storage.from(STORAGE_BUCKET_ANEXOS).remove([storagePath]).catch(() => {})
+      }
+    } catch (err) {
+      console.error('Error al eliminar imagen del informe:', err)
+      setInformeError(err?.message || 'No se pudo eliminar la imagen.')
+    } finally {
+      setUploadingInformeImg(false)
+    }
+  }
 
   const handleChange = useCallback((e) => {
     const { name, value, type } = e.target
@@ -1261,6 +1376,123 @@ export default function AntropometriaISAK({
           </div> {/* Fin Tarjeta Índices */}
         </div> {/* Fin de la columna derecha */}
       </div> {/* Fin Grid Principal */}
+
+      {/* TARJETA DE INFORME ANTROPOMÉTRICO EXTERNO (IMÁGENES PARA DOSSIER PDF) */}
+      {pacienteId && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 shrink-0">
+                <ImageIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-black text-slate-900 text-sm uppercase tracking-wider">
+                  Informe Antropométrico Externo (Imágenes)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Adjunta hojas o capturas de equipos/terceros para incluirlas en el Dossier PDF del paciente
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 flex-wrap">
+              {uploadingInformeImg && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-full">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Subiendo imagen...
+                </span>
+              )}
+              {informeSavedOk && !uploadingInformeImg && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+                  <Check className="w-3.5 h-3.5" />
+                  Imagen guardada para el Dossier
+                </span>
+              )}
+              <label
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs shadow-sm transition-colors ${
+                  uploadingInformeImg
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer'
+                }`}
+              >
+                <Upload className="w-4 h-4" />
+                <span>Cargar imagen del informe</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  disabled={uploadingInformeImg}
+                  onChange={handleUploadInformeImgs}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {informeError && (
+              <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{informeError}</span>
+              </div>
+            )}
+
+            {loadingInformeImgs ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+                Cargando imágenes adjuntas…
+              </div>
+            ) : informeUrls.length === 0 ? (
+              <div className="border-2 border-dashed border-slate-200 rounded-xl py-8 px-4 text-center bg-slate-50/50">
+                <ImageIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="text-xs font-semibold text-slate-500">
+                  No hay imágenes cargadas para este paciente todavía.
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Formatos aceptados: PNG, JPG o WEBP. Puedes seleccionar una o varias hojas.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                {informeUrls.map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    className="group relative rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shadow-2xs"
+                  >
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block aspect-[3/4] bg-white overflow-hidden"
+                      title={`Ver imagen ${idx + 1} en tamaño completo`}
+                    >
+                      <img
+                        src={url}
+                        alt={`Informe antropométrico ${idx + 1}`}
+                        className="w-full h-full object-contain p-1.5"
+                      />
+                    </a>
+                    <div className="px-2.5 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-600">
+                        Hoja {idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={uploadingInformeImg}
+                        onClick={() => handleRemoveInformeImg(url)}
+                        title="Eliminar esta imagen"
+                        className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* PARTE 1: MODAL DE CONFIGURACIÓN DE EXPORTACIÓN PDF */}
       {showPrintModal && (

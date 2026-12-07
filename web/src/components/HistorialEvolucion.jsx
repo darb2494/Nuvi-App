@@ -3,6 +3,7 @@ import { TrendingDown, TrendingUp, Activity, Scale, Dumbbell, User, Info, Printe
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from './DossierIntegralPrint'
 import ExportDashboardModal from './ExportDashboardModal'
+import RecomendacionesGeneralesCard from './RecomendacionesGeneralesCard'
 import {
   ResponsiveContainer,
   LineChart,
@@ -27,7 +28,7 @@ const calcularEdadAnios = (fechaNacimiento) => {
   return edad >= 0 ? edad : null
 }
 
-export default function HistorialEvolucion({ pacienteId }) {
+export default function HistorialEvolucion({ pacienteId, tenantId = null }) {
   const [historialConsultas, setHistorialConsultas] = useState([])
   const [pacienteContext, setPacienteContext] = useState({
     nombre: '',
@@ -479,6 +480,9 @@ export default function HistorialEvolucion({ pacienteId }) {
         </>
       )}
 
+      {/* 5. Recomendaciones Generales (sincronizadas con Dietocálculo SMAE y Dossier PDF) */}
+      <RecomendacionesGeneralesCard pacienteId={pacienteId} tenantId={tenantId} />
+
       {/* MODAL DE CONFIGURACIÓN DE EXPORTACIÓN DOSSIER */}
       {showExportModal && (
         <ExportDashboardModal
@@ -486,6 +490,7 @@ export default function HistorialEvolucion({ pacienteId }) {
           onClose={() => setShowExportModal(false)}
           onExport={handleGenerarPDF}
           pacienteId={pacienteId}
+          tenantId={tenantId}
           pacienteNombre={pacienteContext.nombre}
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
@@ -504,6 +509,7 @@ export default function HistorialEvolucion({ pacienteId }) {
             themeConfig={printConfig?.themeConfig}
             perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
+            dossierAnexos={printConfig?.dossierAnexos}
           />
         </div>
       )}

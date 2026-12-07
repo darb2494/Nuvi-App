@@ -3,10 +3,15 @@ import {
   X, FileDown, User, BarChart2, Utensils, TrendingUp, Ruler, Compass,
   Calculator, Sparkles, ShieldCheck, Layers, CheckCircle2, AlertCircle,
   Loader2, FileText, Palette, ChevronDown, ChevronUp, Check, PenTool, Stamp,
-  ArrowLeftRight, SlidersHorizontal
+  ArrowLeftRight, SlidersHorizontal, Image as ImageIcon
 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import ModalPersonalizarIntercambios from './ModalPersonalizarIntercambios'
+import {
+  EMPTY_DOSSIER_ANEXOS,
+  fetchDossierAnexosPaciente,
+  normalizeDossierAnexos,
+} from '../lib/dossierAnexos'
 import {
   ALL_ALIMENTOS_INTERCAMBIOS_IDS,
   TOTAL_ALIMENTOS_INTERCAMBIOS,
@@ -24,14 +29,16 @@ import {
 
 // ── Configuración por defecto del Dossier ────────────────────────────────────
 const BASE_DEFAULT_CONFIG = {
-  datosGenerales:            true,
-  graficaCompCorp:           true,
-  planNutricional:           true,
-  incluirDietocalculo:       false,
-  incluirListaIntercambiosUCV: false,
-  graficaProgreso:           true,
-  tablasISAK:                false,
-  somatocarta:               false,
+  datosGenerales:                  true,
+  graficaCompCorp:                 true,
+  planNutricional:                 true,
+  incluirDietocalculo:             false,
+  incluirListaIntercambiosUCV:     false,
+  graficaProgreso:                 true,
+  tablasISAK:                      false,
+  somatocarta:                     false,
+  incluirInformeAntropometrico:    false,
+  incluirRecomendacionesGenerales: false,
 }
 
 // ── Mapa hacia las claves que usa DossierIntegralPrint ───────────────────────
@@ -39,16 +46,20 @@ function buildDossierConfig(
   exportConfig,
   dietocalculoSeleccionado = null,
   themeConfig = DEFAULT_THEME_CONFIG,
-  intercambiosPaciente = { excluidos: [], notas_por_grupo: {} }
+  intercambiosPaciente = { excluidos: [], notas_por_grupo: {} },
+  dossierAnexos = EMPTY_DOSSIER_ANEXOS
 ) {
   const hasSelectedDieto = Boolean(exportConfig.incluirDietocalculo && dietocalculoSeleccionado)
+  const safeAnexos = normalizeDossierAnexos(dossierAnexos)
+  const hasInforme = safeAnexos.informe_antropometrico_urls.length > 0
+  const hasRecs = safeAnexos.recomendaciones_generales.trim().length > 0
   return {
     // Claves legado que ya consume DossierIntegralPrint
     basicos:       Boolean(exportConfig.datosGenerales),
     plan:          Boolean(exportConfig.planNutricional),
     antropometria: Boolean(exportConfig.datosGenerales || exportConfig.graficaCompCorp),
     indices:       Boolean(exportConfig.tablasISAK || exportConfig.somatocarta),
-    // Claves granulares + Dietocálculo SMAE + Lista de Intercambios + Tema / Marca
+    // Claves granulares + Dietocálculo SMAE + Lista de Intercambios + Anexos + Tema / Marca
     ...exportConfig,
     incluirDietocalculo:         hasSelectedDieto,
     dietocalculoId:              hasSelectedDieto ? (dietocalculoSeleccionado?.id || null) : null,
@@ -59,6 +70,12 @@ function buildDossierConfig(
       notas_por_grupo: (intercambiosPaciente?.notas_por_grupo && typeof intercambiosPaciente.notas_por_grupo === 'object')
         ? intercambiosPaciente.notas_por_grupo
         : {},
+    },
+    incluirInformeAntropometrico:    Boolean(exportConfig.incluirInformeAntropometrico && hasInforme),
+    incluirRecomendacionesGenerales: Boolean(exportConfig.incluirRecomendacionesGenerales && hasRecs),
+    dossierAnexos: {
+      informe_antropometrico_urls: safeAnexos.informe_antropometrico_urls,
+      recomendaciones_generales:   safeAnexos.recomendaciones_generales,
     },
     themeConfig: {
       colorPrimario:      normalizeHexColor(themeConfig?.colorPrimario, DEFAULT_THEME_CONFIG.colorPrimario),
@@ -277,6 +294,7 @@ export default function ExportDashboardModal({
   perfilProfesional = null,
   intercambiosConfig = null,
   onIntercambiosSaved = null,
+  dossierAnexos = null,
 }) {
   const safeListaDieto = useMemo(
     () => (Array.isArray(listaDietocalculos) ? listaDietocalculos : []),
@@ -294,6 +312,8 @@ export default function ExportDashboardModal({
     notas_por_grupo: {},
     _loaded: false,
   })
+  const [loadingAnexos, setLoadingAnexos] = useState(false)
+  const [anexosPaciente, setAnexosPaciente] = useState(EMPTY_DOSSIER_ANEXOS)
   const [themeConfig, setThemeConfig] = useState(() => {
     const saved = loadPdfThemePrefs()
     return {
@@ -307,6 +327,8 @@ export default function ExportDashboardModal({
 
   const userTouchedDietoRef = useRef(false)
   const userTouchedLogoRef = useRef(false)
+  const userTouchedInformeRef = useRef(false)
+  const userTouchedRecsRef = useRef(false)
 
   // Cargar personalización de intercambios del paciente cuando se abre el modal
   useEffect(() => {
@@ -350,10 +372,46 @@ export default function ExportDashboardModal({
     return () => { cancelled = true }
   }, [isOpen, pacienteId, intercambiosConfig])
 
+  // Cargar anexos opcionales (Informe Antropométrico y Recomendaciones Generales) al abrir
+  useEffect(() => {
+    if (!isOpen) return
+    if (!pacienteId) {
+      setAnexosPaciente(dossierAnexos ? normalizeDossierAnexos(dossierAnexos) : { ...EMPTY_DOSSIER_ANEXOS, _loaded: true })
+      return
+    }
+    let cancelled = false
+    setLoadingAnexos(true)
+    fetchDossierAnexosPaciente(pacienteId)
+      .then((loaded) => {
+        if (!cancelled) setAnexosPaciente(loaded)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        console.warn('No se pudo cargar dossier_anexos_paciente:', err?.message || err)
+        setAnexosPaciente(dossierAnexos ? normalizeDossierAnexos(dossierAnexos) : { ...EMPTY_DOSSIER_ANEXOS, _loaded: false })
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAnexos(false)
+      })
+    return () => { cancelled = true }
+  }, [isOpen, pacienteId, dossierAnexos])
+
+  const informeUrls = useMemo(
+    () => (Array.isArray(anexosPaciente?.informe_antropometrico_urls) ? anexosPaciente.informe_antropometrico_urls : []),
+    [anexosPaciente]
+  )
+  const recomendacionesTexto = typeof anexosPaciente?.recomendaciones_generales === 'string'
+    ? anexosPaciente.recomendaciones_generales
+    : ''
+  const hasInformeAntropometrico = informeUrls.length > 0
+  const hasRecomendacionesGenerales = recomendacionesTexto.trim().length > 0
+
   // Reiniciar estado limpio y rehidratar preferencias al abrir
   useEffect(() => {
     if (!isOpen) return
     userTouchedDietoRef.current = false
+    userTouchedInformeRef.current = false
+    userTouchedRecsRef.current = false
     const saved = loadPdfThemePrefs()
     userTouchedLogoRef.current = Boolean(saved._hasSavedMostrarLogo)
     setThemeConfig({
@@ -365,11 +423,37 @@ export default function ExportDashboardModal({
     })
     setConfig({
       ...BASE_DEFAULT_CONFIG,
-      incluirDietocalculo: safeListaDieto.length > 0,
+      incluirDietocalculo:             safeListaDieto.length > 0,
+      incluirInformeAntropometrico:    hasInformeAntropometrico,
+      incluirRecomendacionesGenerales: hasRecomendacionesGenerales,
     })
     setSelectedDietoId(safeListaDieto[0]?.id || '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
+
+  // Si dossier_anexos_paciente llega después de abrir el modal, activar por defecto si hay contenido
+  useEffect(() => {
+    if (!isOpen) return
+    setConfig(prev => {
+      const nextInforme = hasInformeAntropometrico
+        ? (userTouchedInformeRef.current ? prev.incluirInformeAntropometrico : true)
+        : false
+      const nextRecs = hasRecomendacionesGenerales
+        ? (userTouchedRecsRef.current ? prev.incluirRecomendacionesGenerales : true)
+        : false
+      if (
+        prev.incluirInformeAntropometrico === nextInforme &&
+        prev.incluirRecomendacionesGenerales === nextRecs
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        incluirInformeAntropometrico: nextInforme,
+        incluirRecomendacionesGenerales: nextRecs,
+      }
+    })
+  }, [isOpen, hasInformeAntropometrico, hasRecomendacionesGenerales])
 
   // Si perfilProfesional llega después de abrir y el usuario aún no tocó el toggle de logo, auto-activar si hay avatar_url
   useEffect(() => {
@@ -437,6 +521,10 @@ export default function ExportDashboardModal({
   const setKey = (key) => (val) => {
     if (key === 'incluirDietocalculo') {
       userTouchedDietoRef.current = true
+    } else if (key === 'incluirInformeAntropometrico') {
+      userTouchedInformeRef.current = true
+    } else if (key === 'incluirRecomendacionesGenerales') {
+      userTouchedRecsRef.current = true
     }
     setConfig(prev => ({ ...prev, [key]: val }))
   }
@@ -444,38 +532,46 @@ export default function ExportDashboardModal({
   // Presets de 1 clic
   const applyPreset = (presetId) => {
     userTouchedDietoRef.current = true
+    userTouchedInformeRef.current = true
+    userTouchedRecsRef.current = true
     if (presetId === 'paciente') {
       setConfig({
-        datosGenerales:              true,
-        graficaCompCorp:             true,
-        planNutricional:             true,
-        incluirDietocalculo:         hasDietocalculo,
-        incluirListaIntercambiosUCV: false,
-        graficaProgreso:             true,
-        tablasISAK:                  false,
-        somatocarta:                 false,
+        datosGenerales:                  true,
+        graficaCompCorp:                 true,
+        planNutricional:                 true,
+        incluirDietocalculo:             hasDietocalculo,
+        incluirListaIntercambiosUCV:     false,
+        graficaProgreso:                 true,
+        tablasISAK:                      false,
+        somatocarta:                     false,
+        incluirInformeAntropometrico:    hasInformeAntropometrico,
+        incluirRecomendacionesGenerales: hasRecomendacionesGenerales,
       })
     } else if (presetId === 'alimentacion') {
       setConfig({
-        datosGenerales:              true,
-        graficaCompCorp:             false,
-        planNutricional:             true,
-        incluirDietocalculo:         hasDietocalculo,
-        incluirListaIntercambiosUCV: true,
-        graficaProgreso:             false,
-        tablasISAK:                  false,
-        somatocarta:                 false,
+        datosGenerales:                  true,
+        graficaCompCorp:                 false,
+        planNutricional:                 true,
+        incluirDietocalculo:             hasDietocalculo,
+        incluirListaIntercambiosUCV:     true,
+        graficaProgreso:                 false,
+        tablasISAK:                      false,
+        somatocarta:                     false,
+        incluirInformeAntropometrico:    false,
+        incluirRecomendacionesGenerales: false,
       })
     } else if (presetId === 'completo') {
       setConfig({
-        datosGenerales:              true,
-        graficaCompCorp:             true,
-        planNutricional:             true,
-        incluirDietocalculo:         hasDietocalculo,
-        incluirListaIntercambiosUCV: true,
-        graficaProgreso:             true,
-        tablasISAK:                  true,
-        somatocarta:                 true,
+        datosGenerales:                  true,
+        graficaCompCorp:                 true,
+        planNutricional:                 true,
+        incluirDietocalculo:             hasDietocalculo,
+        incluirListaIntercambiosUCV:     true,
+        graficaProgreso:                 true,
+        tablasISAK:                      true,
+        somatocarta:                     true,
+        incluirInformeAntropometrico:    hasInformeAntropometrico,
+        incluirRecomendacionesGenerales: hasRecomendacionesGenerales,
       })
     }
   }
@@ -489,7 +585,9 @@ export default function ExportDashboardModal({
       !config.incluirListaIntercambiosUCV &&
       config.graficaProgreso &&
       !config.tablasISAK &&
-      !config.somatocarta
+      !config.somatocarta &&
+      config.incluirInformeAntropometrico === hasInformeAntropometrico &&
+      config.incluirRecomendacionesGenerales === hasRecomendacionesGenerales
     if (isPaciente) return 'paciente'
 
     const isAlimentacion =
@@ -500,7 +598,9 @@ export default function ExportDashboardModal({
       config.incluirListaIntercambiosUCV &&
       !config.graficaProgreso &&
       !config.tablasISAK &&
-      !config.somatocarta
+      !config.somatocarta &&
+      !config.incluirInformeAntropometrico &&
+      !config.incluirRecomendacionesGenerales
     if (isAlimentacion) return 'alimentacion'
 
     const isCompleto =
@@ -511,7 +611,9 @@ export default function ExportDashboardModal({
       config.incluirListaIntercambiosUCV &&
       config.graficaProgreso &&
       config.tablasISAK &&
-      config.somatocarta
+      config.somatocarta &&
+      config.incluirInformeAntropometrico === hasInformeAntropometrico &&
+      config.incluirRecomendacionesGenerales === hasRecomendacionesGenerales
     if (isCompleto) return 'completo'
 
     return 'custom'
@@ -526,6 +628,8 @@ export default function ExportDashboardModal({
     config.graficaProgreso,
     config.tablasISAK,
     config.somatocarta,
+    config.incluirInformeAntropometrico && hasInformeAntropometrico,
+    config.incluirRecomendacionesGenerales && hasRecomendacionesGenerales,
   ].filter(Boolean).length
 
   const primaryColor = normalizeHexColor(themeConfig.colorPrimario, '#0d9488')
@@ -748,6 +852,41 @@ export default function ExportDashboardModal({
     })
   }
 
+  if (config.incluirInformeAntropometrico && hasInformeAntropometrico) {
+    previewPages.push({
+      key: 'informe-antropometrico',
+      title: 'Informe Antropométrico',
+      tag: informeUrls.length > 1 ? `${informeUrls.length} hojas` : 'Imagen',
+      render: () => (
+        <div
+          className="h-9 rounded border border-dashed flex items-center justify-center gap-1.5"
+          style={{ backgroundColor: softBg, borderColor: softBorder, color: primaryColor }}
+        >
+          <ImageIcon className="w-3.5 h-3.5" />
+          <span className="text-[8px] font-bold">
+            {informeUrls.length === 1 ? '1 imagen adjunta' : `${informeUrls.length} imágenes adjuntas`}
+          </span>
+        </div>
+      ),
+    })
+  }
+
+  if (config.incluirRecomendacionesGenerales && hasRecomendacionesGenerales) {
+    previewPages.push({
+      key: 'recomendaciones-generales',
+      title: 'Recomendaciones Generales',
+      tag: 'Última página',
+      render: () => (
+        <div className="space-y-1 p-1.5 rounded border bg-slate-50/80" style={{ borderColor: softBorder }}>
+          <div className="h-1.5 w-20 rounded" style={{ backgroundColor: hexToRgba(primaryColor, 0.5) }} />
+          <div className="h-1.5 w-full bg-slate-200 rounded" />
+          <div className="h-1.5 w-11/12 bg-slate-200 rounded" />
+          <div className="h-1.5 w-4/5 bg-slate-200 rounded" />
+        </div>
+      ),
+    })
+  }
+
   const estimatedPages = previewPages.length
   const credenciales = buildCredencialesLinea(perfilProfesional)
   const hasFirma = Boolean(perfilProfesional?.firma_url)
@@ -756,10 +895,16 @@ export default function ExportDashboardModal({
   const handleExport = () => {
     if (activeSectionsCount === 0) return
     onExport(
-      buildDossierConfig(config, selectedDietocalculo, themeConfig, {
-        excluidos: cleanExcluidosIntercambios,
-        notas_por_grupo: intercambiosPaciente?.notas_por_grupo || {},
-      })
+      buildDossierConfig(
+        config,
+        selectedDietocalculo,
+        themeConfig,
+        {
+          excluidos: cleanExcluidosIntercambios,
+          notas_por_grupo: intercambiosPaciente?.notas_por_grupo || {},
+        },
+        anexosPaciente
+      )
     )
   }
 
@@ -1229,6 +1374,73 @@ export default function ExportDashboardModal({
                   description="Clasificación del somatotipo, riesgo cardiovascular (ICC) e índice músculo/grasa"
                   checked={config.somatocarta}
                   onChange={setKey('somatocarta')}
+                />
+              </div>
+            </div>
+
+            {/* Categoría 4: ANEXOS Y CIERRE */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                  4. Anexos y Cierre
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-100">
+                  Final del PDF
+                </span>
+              </div>
+              <div className="space-y-2">
+                <SectionCard
+                  icon={ImageIcon}
+                  title="Informe Antropométrico"
+                  description="Imagen(es) externas cargadas al final de Antropometría ISAK"
+                  checked={hasInformeAntropometrico && config.incluirInformeAntropometrico}
+                  onChange={setKey('incluirInformeAntropometrico')}
+                  disabled={!hasInformeAntropometrico}
+                  badge={
+                    loadingAnexos ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        Verificando…
+                      </span>
+                    ) : hasInformeAntropometrico ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        Disponible ({informeUrls.length})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600">
+                        <AlertCircle className="w-2.5 h-2.5" />
+                        Sin imagen cargada
+                      </span>
+                    )
+                  }
+                />
+
+                <SectionCard
+                  icon={FileText}
+                  title="Recomendaciones Generales"
+                  description="Indicaciones finales para el paciente (siempre será la última página)"
+                  checked={hasRecomendacionesGenerales && config.incluirRecomendacionesGenerales}
+                  onChange={setKey('incluirRecomendacionesGenerales')}
+                  disabled={!hasRecomendacionesGenerales}
+                  badge={
+                    loadingAnexos ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        Verificando…
+                      </span>
+                    ) : hasRecomendacionesGenerales ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        Disponible
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600">
+                        <AlertCircle className="w-2.5 h-2.5" />
+                        Sin redactar
+                      </span>
+                    )
+                  }
                 />
               </div>
             </div>

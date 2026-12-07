@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react'
 import {
   Utensils, Ruler, Dumbbell, TrendingUp, User, Compass, Calculator,
-  Phone, AtSign, Globe, Mail, ArrowLeftRight
+  Phone, AtSign, Globe, Mail, ArrowLeftRight, Image as ImageIcon, FileText
 } from 'lucide-react'
 import {
   LISTA_INTERCAMBIOS_UCV_META,
@@ -74,7 +74,7 @@ const MEAL_META = {
   merienda_noche: { label: 'Merienda Nocturna', icon: '🥛', color: 'border-purple-300 bg-purple-50/50 text-purple-900' },
 }
 
-const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, perfilProfesional, themeConfig }, ref) => {
+const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, perfilProfesional, themeConfig, dossierAnexos }, ref) => {
   const patientData = data || datos || {}
   const activeConfig = config || {
     datosGenerales: true,
@@ -85,6 +85,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
     graficaProgreso: true,
     tablasISAK: false,
     somatocarta: false,
+    incluirInformeAntropometrico: false,
+    incluirRecomendacionesGenerales: false,
     basicos: true,
     plan: true,
     antropometria: true,
@@ -147,6 +149,17 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
     : []
 
   const showListaIntercambios = showListaIntercambiosFlag && listasIntercambiosFiltradas.length > 0
+
+  const anexos = dossierAnexos || activeConfig?.dossierAnexos || patientData?.dossierAnexos || {}
+  const informeUrls = Array.isArray(anexos?.informe_antropometrico_urls)
+    ? anexos.informe_antropometrico_urls.filter(u => typeof u === 'string' && u.trim().length > 0)
+    : []
+  const recomendacionesTexto = typeof anexos?.recomendaciones_generales === 'string'
+    ? anexos.recomendaciones_generales.trim()
+    : ''
+  const showInformeAntropometrico = Boolean(activeConfig?.incluirInformeAntropometrico && informeUrls.length > 0)
+  const showRecomendacionesGenerales = Boolean(activeConfig?.incluirRecomendacionesGenerales && recomendacionesTexto.length > 0)
+
   const hasPriorSections = Boolean(
     (activeConfig.datosGenerales ?? activeConfig.basicos) ||
     (activeConfig.graficaCompCorp ?? activeConfig.antropometria) ||
@@ -156,6 +169,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
     (activeConfig.tablasISAK ?? activeConfig.indices) ||
     (activeConfig.somatocarta ?? activeConfig.indices)
   )
+  const hasPriorBeforeInforme = hasPriorSections || showListaIntercambios
+  const hasPriorBeforeRecomendaciones = hasPriorBeforeInforme || showInformeAntropometrico
 
   // Helper formateo estricto (nunca devuelve "0,0" por "" ni "Infinity")
   const fmt = (val, dec = 1) => {
@@ -1451,6 +1466,128 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
               {LISTA_INTERCAMBIOS_UCV_META.fuentes.map((f, fIdx) => (
                 <p key={fIdx}>{f}</p>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* ===================================================================
+            SECCIÓN 8: INFORME ANTROPOMÉTRICO EXTERNO (IMÁGENES)
+            =================================================================== */}
+        {showInformeAntropometrico && informeUrls.map((imgUrl, imgIdx) => {
+          const forcePageBreak = imgIdx > 0 || hasPriorBeforeInforme
+          return (
+            <section
+              key={`informe-antropo-${imgIdx}`}
+              className={`${forcePageBreak ? 'print:break-before-page page-break ' : ''}no-break break-inside-avoid rounded-2xl border bg-white p-5 space-y-4`}
+              style={{
+                borderColor: softBorder,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              <div
+                className="flex items-center justify-between gap-3 border-b pb-2.5"
+                style={{
+                  borderBottomColor: primaryColor,
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
+                  <h2
+                    className="text-sm font-black uppercase tracking-wider"
+                    style={{ color: primaryColor }}
+                  >
+                    INFORME ANTROPOMÉTRICO
+                  </h2>
+                </div>
+                {informeUrls.length > 1 && (
+                  <span
+                    className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: softBg,
+                      color: primaryColor,
+                      border: `1px solid ${softBorder}`,
+                      WebkitPrintColorAdjust: 'exact',
+                      printColorAdjust: 'exact',
+                    }}
+                  >
+                    Hoja {imgIdx + 1} de {informeUrls.length}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-center bg-white rounded-xl p-2">
+                <img
+                  src={imgUrl}
+                  alt={`Informe Antropométrico ${imgIdx + 1}`}
+                  className="w-full max-h-[215mm] object-contain mx-auto"
+                />
+              </div>
+            </section>
+          )
+        })}
+
+        {/* ===================================================================
+            SECCIÓN 9: RECOMENDACIONES GENERALES (SIEMPRE LA ÚLTIMA PÁGINA)
+            =================================================================== */}
+        {showRecomendacionesGenerales && (
+          <section
+            className={`${hasPriorBeforeRecomendaciones ? 'print:break-before-page page-break ' : ''}no-break break-inside-avoid rounded-2xl border bg-white p-6 space-y-4`}
+            style={{
+              borderColor: softBorder,
+              WebkitPrintColorAdjust: 'exact',
+              printColorAdjust: 'exact',
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-3 border-b pb-3"
+              style={{
+                borderBottomColor: primaryColor,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: softBg,
+                    border: `1px solid ${softBorder}`,
+                    WebkitPrintColorAdjust: 'exact',
+                    printColorAdjust: 'exact',
+                  }}
+                >
+                  <FileText className="w-4 h-4" style={{ color: primaryColor }} />
+                </div>
+                <div>
+                  <h2
+                    className="text-sm font-black uppercase tracking-wider"
+                    style={{ color: primaryColor }}
+                  >
+                    RECOMENDACIONES GENERALES
+                  </h2>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Pautas clínicas e indicaciones personalizadas para el paciente
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="rounded-xl border p-5 text-[12px] text-slate-800 whitespace-pre-line leading-relaxed font-medium"
+              style={{
+                backgroundColor: softBg,
+                borderColor: softBorder,
+                borderLeftWidth: '4px',
+                borderLeftStyle: 'solid',
+                borderLeftColor: primaryColor,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              {recomendacionesTexto}
             </div>
           </section>
         )}
