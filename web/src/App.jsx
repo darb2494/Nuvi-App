@@ -25,7 +25,6 @@ import Alimentos from './pages/Alimentos'
 import Recetas from './pages/Recetas'
 import AgendaGlobal from './pages/AgendaGlobal'
 import Configuracion from './pages/Configuracion'
-import DietocalculoSMAE from './components/dietocalculo/DietocalculoSMAE'
 
 // ── Pantalla de configuración inicial (falta .env) ───────────────────────────
 
@@ -274,7 +273,6 @@ export default function App() {
           <Route path="/alimentos" element={<Alimentos session={session} tenantId={tenantInfo.tenant_id} />} />
           <Route path="/recetas" element={<Recetas session={session} tenantId={tenantInfo.tenant_id} />} />
           <Route path="/configuracion" element={<Configuracion session={session} />} />
-          <Route path="/dietocalculo-beta" element={<DietocalculoSMAE />} />
           
           {/* Fallback 404 para cualquier ruta no encontrada dentro del dashboard */}
           <Route path="*" element={<Navigate to="/" replace />} />

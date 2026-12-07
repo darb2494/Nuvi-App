@@ -12,8 +12,7 @@ import {
   ChevronDown,
   Building,
   Apple,
-  Bookmark,
-  Calculator
+  Bookmark
 } from 'lucide-react'
 
 export default function DashboardLayout({ session, tenantName, userName }) {
@@ -31,7 +30,6 @@ export default function DashboardLayout({ session, tenantName, userName }) {
     { name: 'Agenda', href: '/agenda', icon: Calendar },
     { name: 'Alimentos', href: '/alimentos', icon: Apple },
     { name: 'Recetas', href: '/recetas', icon: Bookmark },
-    { name: 'Dietocálculo SMAE', href: '/dietocalculo-beta', icon: Calculator, badge: 'Beta' },
     { name: 'Configuración', href: '/configuracion', icon: Settings },
   ]
 
