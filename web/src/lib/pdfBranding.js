@@ -106,7 +106,6 @@ export function buildAcreditacionLinea(perfil = null) {
   if (creds) parts.push(creds)
   if (perfil.colegio) parts.push(perfil.colegio)
   if (perfil.numero_colegiado) parts.push(`Col. / Reg. ${perfil.numero_colegiado}`)
-  if (perfil.clinica) parts.push(perfil.clinica)
   return parts.join(' · ')
 }
 
@@ -127,7 +126,7 @@ export async function fetchPerfilProfesionalActual() {
       console.warn('No se pudo leer perfiles_profesionales:', ppError.message)
     }
 
-    // Fallback seguro a profiles + tenants por si algún campo de nombre/clínica vive allí
+    // Fallback seguro a profiles + tenants
     let profileRow = null
     try {
       const { data: prof } = await supabase
@@ -149,6 +148,9 @@ export async function fetchPerfilProfesionalActual() {
       ? `${profileRow.first_name || ''} ${profileRow.last_name || ''}`.trim()
       : ''
 
+    const clinicaNombre = String(pp.clinica_nombre || pp.clinica || pp.consultorio || '').trim()
+    const clinicaDireccion = String(pp.clinica_direccion || pp.direccion_clinica || pp.direccion || '').trim()
+
     return {
       id:                user.id,
       nombre_completo:   String(pp.nombre_completo || nameFromProfile || '').trim(),
@@ -159,7 +161,10 @@ export async function fetchPerfilProfesionalActual() {
       // Columnas opcionales (si existen en perfiles_profesionales, se leen automáticamente; si no, quedan vacías)
       colegio:           String(pp.colegio || pp.colegio_profesional || '').trim(),
       numero_colegiado:  String(pp.numero_colegiado || pp.matricula || pp.registro_profesional || pp.cedula_profesional || '').trim(),
-      clinica:           String(pp.clinica || pp.consultorio || tenantObj?.name || '').trim(),
+      clinica_nombre:    clinicaNombre,
+      clinica_direccion: clinicaDireccion,
+      clinica:           clinicaNombre,
+      tenant_nombre:     String(tenantObj?.name || '').trim(),
       telefono_contacto: String(pp.telefono_contacto || profileRow?.phone || '').trim(),
       instagram_url:     String(pp.instagram_url || '').trim(),
       sitio_web_url:     String(pp.sitio_web_url || '').trim(),

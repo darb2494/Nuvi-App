@@ -64,6 +64,9 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
 
   const perfil = perfilProfesional || null
   const acreditacion = buildAcreditacionLinea(perfil)
+  const clinicaNombre = String(perfil?.clinica_nombre || perfil?.clinica || '').trim()
+  const clinicaDireccion = String(perfil?.clinica_direccion || '').trim()
+  const clinicaLinea = [clinicaNombre, clinicaDireccion].filter(Boolean).join(' · ')
   const hasFirma = Boolean(perfil?.firma_url)
   const hasSello = Boolean(perfil?.sello_url)
   const nombreEspecialista = perfil?.nombre_completo || 'Especialista en Nutrición'
@@ -155,6 +158,11 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
             {acreditacion && (
               <p className={`text-[10px] font-medium mt-0.5 ${isBanda ? 'text-white/80' : 'text-slate-500'}`}>
                 {acreditacion}
+              </p>
+            )}
+            {clinicaLinea && (
+              <p className={`text-[10px] font-semibold mt-0.5 ${isBanda ? 'text-white/90' : 'text-slate-600'}`}>
+                {clinicaLinea}
               </p>
             )}
             <h1 className={`text-base sm:text-lg font-black tracking-tight mt-1 ${isBanda ? 'text-white' : 'text-slate-900'}`}>
@@ -498,7 +506,7 @@ const DietocalculoPrint = React.forwardRef(function DietocalculoPrint(
           <span>Plan de Dietocálculo · Sistema Mexicano de Alimentos Equivalentes (SMAE)</span>
         )}
         <span className="font-semibold" style={{ color: primaryColor }}>
-          Rango óptimo de adecuación: 95% – 105%
+          {clinicaLinea || 'Rango óptimo de adecuación: 95% – 105%'}
         </span>
       </footer>
     </div>

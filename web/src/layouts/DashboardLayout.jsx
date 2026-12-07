@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
+import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 import { 
   LayoutDashboard, 
   Users, 
@@ -11,13 +12,63 @@ import {
   LogOut,
   ChevronDown,
   Building,
+  MapPin,
   Apple,
   Bookmark
 } from 'lucide-react'
 
 export default function DashboardLayout({ session, tenantName, userName }) {
+  const navigate = useNavigate()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false)
+  const [isClinicModalOpen, setIsClinicModalOpen] = useState(false)
+  const [perfilPro, setPerfilPro] = useState(null)
+  const clinicDropdownRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    const loadPerfil = () => {
+      fetchPerfilProfesionalActual().then((p) => {
+        if (active && p) setPerfilPro(p)
+      })
+    }
+    loadPerfil()
+
+    const handlePerfilUpdated = (e) => {
+      const detail = e?.detail
+      if (!detail || typeof detail !== 'object') {
+        loadPerfil()
+        return
+      }
+      setPerfilPro((prev) => ({
+        ...(prev || {}),
+        nombre_completo: detail.nombre_completo ?? prev?.nombre_completo ?? '',
+        especialidad: detail.especialidad ?? prev?.especialidad ?? '',
+        clinica_nombre: String(detail.clinica_nombre || '').trim(),
+        clinica_direccion: String(detail.clinica_direccion || '').trim(),
+        clinica: String(detail.clinica_nombre || '').trim(),
+      }))
+    }
+    window.addEventListener('nuvi:perfil-profesional-updated', handlePerfilUpdated)
+    return () => {
+      active = false
+      window.removeEventListener('nuvi:perfil-profesional-updated', handlePerfilUpdated)
+    }
+  }, [session?.user?.id])
+
+  useEffect(() => {
+    if (!isClinicModalOpen) return
+    const handleOutside = (e) => {
+      if (clinicDropdownRef.current && !clinicDropdownRef.current.contains(e.target)) {
+        setIsClinicModalOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [isClinicModalOpen])
+
+  const clinicDisplayName = perfilPro?.clinica_nombre || tenantName || 'Mi Consultorio'
+  const clinicDisplayAddress = perfilPro?.clinica_direccion || ''
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -131,9 +182,55 @@ export default function DashboardLayout({ session, tenantName, userName }) {
               <Menu className="w-6 h-6" />
             </button>
             
-            <div className="hidden sm:flex items-center gap-2 text-sm text-slate-500 font-medium">
-              <Building className="w-4 h-4 text-slate-400" />
-              {tenantName || 'Consultorio'}
+            <div ref={clinicDropdownRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsClinicModalOpen(v => !v)}
+                className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 font-semibold px-2.5 py-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-colors cursor-pointer"
+                title="Información de tu clínica / consultorio"
+              >
+                <Building className="w-4 h-4 text-teal-600 shrink-0" />
+                <span className="truncate max-w-[160px] sm:max-w-[260px]">{clinicDisplayName}</span>
+              </button>
+
+              {isClinicModalOpen && (
+                <div className="absolute left-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-2 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 shrink-0">
+                      <Building className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Clínica / Consultorio
+                      </p>
+                      <p className="text-sm font-bold text-slate-900 leading-snug break-words">
+                        {clinicDisplayName}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2 pt-2 border-t border-slate-100">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {clinicDisplayAddress || (
+                        <span className="text-slate-400 italic">Sin dirección registrada todavía</span>
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsClinicModalOpen(false)
+                      navigate('/configuracion')
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    Editar clínica y dirección
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

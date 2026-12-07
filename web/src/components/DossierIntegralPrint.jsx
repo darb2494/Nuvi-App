@@ -115,6 +115,9 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
 
   const perfil = perfilProfesional || activeConfig?.perfilProfesional || patientData?.perfilProfesional || null
   const acreditacion = buildAcreditacionLinea(perfil)
+  const clinicaNombre = String(perfil?.clinica_nombre || perfil?.clinica || '').trim()
+  const clinicaDireccion = String(perfil?.clinica_direccion || '').trim()
+  const clinicaLinea = [clinicaNombre, clinicaDireccion].filter(Boolean).join(' · ')
   const hasFirma = Boolean(perfil?.firma_url)
   const hasSello = Boolean(perfil?.sello_url)
   const nombreEspecialista = perfil?.nombre_completo || 'Especialista en Nutrición'
@@ -361,6 +364,13 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                         isBanda ? 'text-white/80' : 'text-slate-500'
                       }`}>
                         {acreditacion}
+                      </p>
+                    )}
+                    {clinicaLinea && (
+                      <p className={`text-[10px] font-semibold truncate mt-0.5 ${
+                        isBanda ? 'text-white/90' : 'text-slate-600'
+                      }`}>
+                        {clinicaLinea}
                       </p>
                     )}
                   </div>
@@ -1737,8 +1747,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                   ) : (
                     <span>Documento confidencial para uso exclusivo del paciente y su especialista.</span>
                   )}
-                  <span className="font-bold" style={{ color: primaryColor }}>
-                    {perfil?.clinica || 'Informe Clínico de Nutrición'}
+                  <span className="font-bold text-right" style={{ color: primaryColor }}>
+                    {clinicaLinea || 'Informe Clínico de Nutrición'}
                   </span>
                 </div>
               </div>

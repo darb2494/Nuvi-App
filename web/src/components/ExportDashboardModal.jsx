@@ -1526,8 +1526,15 @@ export default function ExportDashboardModal({
                     <p className="text-[11px] font-semibold truncate" style={{ color: primaryColor }}>
                       {perfilProfesional?.especialidad || 'Configura tu especialidad en Ajustes'}
                     </p>
-                    {perfilProfesional?.clinica && (
-                      <p className="text-[10px] text-slate-400 truncate">{perfilProfesional.clinica}</p>
+                    {(perfilProfesional?.clinica_nombre || perfilProfesional?.clinica) && (
+                      <p className="text-[10px] font-semibold text-slate-500 truncate">
+                        {perfilProfesional.clinica_nombre || perfilProfesional.clinica}
+                      </p>
+                    )}
+                    {perfilProfesional?.clinica_direccion && (
+                      <p className="text-[10px] text-slate-400 truncate">
+                        {perfilProfesional.clinica_direccion}
+                      </p>
                     )}
                   </div>
                 </div>

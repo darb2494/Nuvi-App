@@ -103,8 +103,13 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional, th
               className={`text-[10px] font-bold uppercase tracking-widest mt-0.5 ${isBanda ? 'text-white/90' : ''}`}
               style={!isBanda ? { color: primaryColor } : undefined}
             >
-              {perfilProfesional?.clinica || 'Expediente Clínico'}
+              {perfilProfesional?.clinica_nombre || perfilProfesional?.clinica || 'Expediente Clínico'}
             </p>
+            {perfilProfesional?.clinica_direccion && (
+              <p className={`text-[9px] font-medium mt-0.5 truncate ${isBanda ? 'text-white/80' : 'text-slate-500'}`}>
+                {perfilProfesional.clinica_direccion}
+              </p>
+            )}
           </div>
         </div>
         <div className="text-right shrink-0">
@@ -148,6 +153,13 @@ const ReporteISAKPrint = forwardRef(({ data, calc, config, perfilProfesional, th
             </p>
             {credenciales && (
               <p className="text-[8.5px] text-slate-500 font-medium">{credenciales}</p>
+            )}
+            {(perfilProfesional?.clinica_nombre || perfilProfesional?.clinica || perfilProfesional?.clinica_direccion) && (
+              <p className="text-[8.5px] font-semibold" style={{ color: primaryColor }}>
+                {[perfilProfesional?.clinica_nombre || perfilProfesional?.clinica, perfilProfesional?.clinica_direccion]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             )}
           </>
         )}

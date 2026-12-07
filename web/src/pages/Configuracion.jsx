@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import {
   User, Phone, AtSign, Globe, Save, UploadCloud, Briefcase,
-  CreditCard, ShieldCheck, Award
+  CreditCard, ShieldCheck, Award, Building2, MapPin
 } from 'lucide-react'
 
 export default function Configuracion({ session }) {
@@ -12,6 +12,8 @@ export default function Configuracion({ session }) {
   const [perfil, setPerfil] = useState({
     nombre_completo: '',
     especialidad: '',
+    clinica_nombre: '',
+    clinica_direccion: '',
     cedula: '',
     mpps: '',
     cndv: '',
@@ -47,6 +49,8 @@ export default function Configuracion({ session }) {
         setPerfil({
           nombre_completo:   data.nombre_completo || '',
           especialidad:      data.especialidad || '',
+          clinica_nombre:    data.clinica_nombre || '',
+          clinica_direccion: data.clinica_direccion || '',
           cedula:            data.cedula || '',
           mpps:              data.mpps || '',
           cndv:              data.cndv || '',
@@ -110,6 +114,8 @@ export default function Configuracion({ session }) {
         id: session.user.id,
         nombre_completo: perfil.nombre_completo,
         especialidad: perfil.especialidad,
+        clinica_nombre: perfil.clinica_nombre?.trim() || null,
+        clinica_direccion: perfil.clinica_direccion?.trim() || null,
         cedula: perfil.cedula || '',
         mpps: perfil.mpps || '',
         cndv: perfil.cndv || '',
@@ -127,6 +133,7 @@ export default function Configuracion({ session }) {
         .upsert(payload)
 
       if (error) throw error
+      window.dispatchEvent(new CustomEvent('nuvi:perfil-profesional-updated', { detail: payload }))
       alert('¡Perfil profesional guardado correctamente!')
     } catch (err) {
       console.error('Error guardando perfil:', err)
@@ -262,6 +269,36 @@ export default function Configuracion({ session }) {
                 <input 
                   type="url" name="sitio_web_url" value={perfil.sitio_web_url} onChange={handleChange}
                   placeholder="https://misitio.com"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Clínica / Consultorio</label>
+              <div className="relative">
+                <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  name="clinica_nombre"
+                  value={perfil.clinica_nombre}
+                  onChange={handleChange}
+                  placeholder="Ej. Ascardio / Consultorio Privado"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Dirección de la Clínica</label>
+              <div className="relative">
+                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  name="clinica_direccion"
+                  value={perfil.clinica_direccion}
+                  onChange={handleChange}
+                  placeholder="Ej. Av. Libertador, Torre Médica, Piso 2..."
                   className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none transition-all"
                 />
               </div>
