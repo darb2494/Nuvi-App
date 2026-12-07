@@ -3,6 +3,30 @@ import { supabase } from '../lib/supabaseClient'
 import { Search, Plus, Loader2, Bookmark, Flame, Beef, Droplets, Wheat, Sprout, Trash2, Edit3, AlertCircle, RefreshCw } from 'lucide-react'
 import ModalCrearReceta from '../components/ModalCrearReceta'
 
+// Calcula la fibra total de una receta usando recetas.fibra o, como respaldo para recetas antiguas,
+// sumando proporcionalmente la fibra guardada en sus ingredientes JSONB.
+function getRecetaFibra(receta) {
+  const stored = parseFloat(receta?.fibra)
+  if (Number.isFinite(stored) && stored > 0) {
+    return Math.round(stored * 10) / 10
+  }
+  const ings = Array.isArray(receta?.ingredientes) ? receta.ingredientes : []
+  const sum = ings.reduce((acc, ing) => {
+    const baseFibra = parseFloat(ing?._fibra ?? ing?.fibra)
+    if (Number.isFinite(baseFibra) && baseFibra > 0) {
+      const cant = parseFloat(ing?.cantidad) || 0
+      const base = parseFloat(ing?.porcion_base) || 100
+      return acc + (baseFibra * (cant / base))
+    }
+    const scaledMacroFibra = parseFloat(ing?.macros?.fibra)
+    if (Number.isFinite(scaledMacroFibra) && scaledMacroFibra > 0) {
+      return acc + scaledMacroFibra
+    }
+    return acc
+  }, 0)
+  return Math.round(sum * 10) / 10
+}
+
 export default function Recetas({ tenantId }) {
   const [recetas, setRecetas] = useState([])
   const [loading, setLoading] = useState(true)
@@ -193,22 +217,27 @@ export default function Recetas({ tenantId }) {
                     <div className="flex flex-col items-center p-1.5 bg-orange-50 rounded-lg text-orange-700" title="Calorías">
                       <Flame className="w-3.5 h-3.5 mb-0.5 opacity-70" />
                       <span className="text-xs font-black">{Math.round(receta.calorias || 0)}</span>
+                      <span className="text-[9px] font-semibold uppercase opacity-75">kcal</span>
                     </div>
                     <div className="flex flex-col items-center p-1.5 bg-red-50 rounded-lg text-red-700" title="Proteínas">
                       <Beef className="w-3.5 h-3.5 mb-0.5 opacity-70" />
                       <span className="text-xs font-black">{Math.round(receta.proteinas || 0)}g</span>
+                      <span className="text-[9px] font-semibold uppercase opacity-75">Prot</span>
                     </div>
                     <div className="flex flex-col items-center p-1.5 bg-amber-50 rounded-lg text-amber-700" title="Grasas">
                       <Droplets className="w-3.5 h-3.5 mb-0.5 opacity-70" />
                       <span className="text-xs font-black">{Math.round(receta.grasas || 0)}g</span>
+                      <span className="text-[9px] font-semibold uppercase opacity-75">Grasas</span>
                     </div>
                     <div className="flex flex-col items-center p-1.5 bg-lime-50 rounded-lg text-lime-700" title="Carbohidratos">
                       <Wheat className="w-3.5 h-3.5 mb-0.5 opacity-70" />
                       <span className="text-xs font-black">{Math.round(receta.carbohidratos || 0)}g</span>
+                      <span className="text-[9px] font-semibold uppercase opacity-75">Carbos</span>
                     </div>
                     <div className="flex flex-col items-center p-1.5 bg-emerald-50 rounded-lg text-emerald-700" title="Fibra">
                       <Sprout className="w-3.5 h-3.5 mb-0.5 opacity-70" />
-                      <span className="text-xs font-black">{Math.round(receta.fibra || 0)}g</span>
+                      <span className="text-xs font-black">{getRecetaFibra(receta)}g</span>
+                      <span className="text-[9px] font-semibold uppercase opacity-75">Fibra</span>
                     </div>
                   </div>
                 </div>

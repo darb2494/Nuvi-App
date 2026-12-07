@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
-  Utensils, Search, X, Plus, Trash2, Flame, Beef, Droplets, Wheat,
+  Utensils, Search, X, Plus, Trash2, Flame, Beef, Droplets, Wheat, Sprout,
   Coffee, Sun, UtensilsCrossed, Apple, Moon, ChevronDown, ChevronUp, Save, Bookmark, Calculator, Activity, Check, Settings2, ShoppingCart, MoreVertical, Copy, Edit2, ArrowLeftRight
 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
@@ -49,24 +49,38 @@ function calcMacros(item) {
 function normalizeIngredient(ing) {
   // Supabase guarda los campos como 'calorias','proteinas', etc. (sin guión bajo)
   // Internamente necesitamos '_calorias', '_proteinas', etc. para calcMacros()
+  const cantidad = parseFloat(ing.cantidad) || parseFloat(ing.porcion_base) || 100
+  const porcionBase = parseFloat(ing.porcion_base) || 100
+  const readMacroBase = (key) => {
+    const direct = ing[`_${key}`] ?? ing[key]
+    if (direct !== undefined && direct !== null && direct !== '') {
+      return parseFloat(direct) || 0
+    }
+    const scaled = ing?.macros?.[key]
+    if (scaled !== undefined && scaled !== null && scaled !== '' && cantidad > 0) {
+      return Math.round(((parseFloat(scaled) || 0) * (porcionBase / cantidad)) * 10) / 10
+    }
+    return 0
+  }
+
   return {
     _rowId:         ing._rowId || `${ing.alimento_id || 'x'}_${Date.now()}_${Math.random()}`,
     tipo:           'alimento',
     alimento_id:    ing.alimento_id,
     nombre:         ing.nombre,
-    cantidad:       parseFloat(ing.cantidad) || parseFloat(ing.porcion_base) || 100,
-    porcion_base:   parseFloat(ing.porcion_base) || 100,
-    _calorias:      parseFloat(ing._calorias ?? ing.calorias) || 0,
-    _proteinas:     parseFloat(ing._proteinas ?? ing.proteinas) || 0,
-    _grasas:        parseFloat(ing._grasas ?? ing.grasas) || 0,
-    _carbohidratos: parseFloat(ing._carbohidratos ?? ing.carbohidratos) || 0,
-    _fibra:         parseFloat(ing._fibra ?? ing.fibra) || 0,
+    cantidad,
+    porcion_base:   porcionBase,
+    _calorias:      readMacroBase('calorias'),
+    _proteinas:     readMacroBase('proteinas'),
+    _grasas:        readMacroBase('grasas'),
+    _carbohidratos: readMacroBase('carbohidratos'),
+    _fibra:         readMacroBase('fibra'),
   }
 }
 
 // ── Suma los macros totales de los ingredientes de una receta (ya escalados) ──
 function calcRecipeTotals(ingredientes) {
-  return ingredientes.reduce((acc, ing) => {
+  const sums = ingredientes.reduce((acc, ing) => {
     const m = calcMacros(ing)
     return {
       calorias:      acc.calorias      + m.calorias,
@@ -76,6 +90,13 @@ function calcRecipeTotals(ingredientes) {
       fibra:         acc.fibra         + m.fibra,
     }
   }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0 })
+  return {
+    calorias:      Math.round(sums.calorias      * 10) / 10,
+    proteinas:     Math.round(sums.proteinas     * 10) / 10,
+    grasas:        Math.round(sums.grasas        * 10) / 10,
+    carbohidratos: Math.round(sums.carbohidratos * 10) / 10,
+    fibra:         Math.round(sums.fibra         * 10) / 10,
+  }
 }
 
 // ── Suma los macros totales de un bloque (mezcla de alimentos y recetas) ───────
@@ -84,6 +105,29 @@ function calcEntryMacros(entry) {
     return calcRecipeTotals(entry.ingredientes || [])
   }
   return calcMacros(entry)
+}
+
+// ── Fallback inteligente de fibra para recetas (BD o suma desde JSONB) ───────
+function getRecetaFibra(receta) {
+  const stored = parseFloat(receta?.fibra)
+  if (Number.isFinite(stored) && stored > 0) {
+    return Math.round(stored * 10) / 10
+  }
+  const ings = Array.isArray(receta?.ingredientes) ? receta.ingredientes : []
+  const sum = ings.reduce((acc, ing) => {
+    const baseFibra = parseFloat(ing?._fibra ?? ing?.fibra)
+    if (Number.isFinite(baseFibra) && baseFibra > 0) {
+      const cant = parseFloat(ing?.cantidad) || 0
+      const base = parseFloat(ing?.porcion_base) || 100
+      return acc + (baseFibra * (cant / base))
+    }
+    const scaledMacroFibra = parseFloat(ing?.macros?.fibra)
+    if (Number.isFinite(scaledMacroFibra) && scaledMacroFibra > 0) {
+      return acc + scaledMacroFibra
+    }
+    return acc
+  }, 0)
+  return Math.round(sum * 10) / 10
 }
 
 // ── Componente: Panel de Calculadora de Requerimientos ───────────────────────
@@ -540,15 +584,16 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
     }, { calorias: 0, proteinas: 0, grasas: 0, carbohidratos: 0, fibra: 0 })
   }, [meals, activeBlocks])
 
-  const getStatus = (current, target) => {
+  const getStatus = (current, target, allowDecimal = false) => {
     if (!target) return { pct: 0, text: 'Sin meta', color: 'text-slate-400' }
     const diff = target - current
     const pct = Math.min((current / target) * 100, 100)
+    const fmt = (n) => (allowDecimal ? Math.round(n * 10) / 10 : Math.round(n))
     
-    if (diff > 0) {
-      return { pct, text: `Faltan: ${Math.round(diff)}`, color: 'text-slate-500' }
-    } else if (diff < 0) {
-      return { pct: 100, text: `Te pasaste: ${Math.round(Math.abs(diff))}`, color: 'text-red-500 font-semibold' }
+    if (diff > 0.05) {
+      return { pct, text: `Faltan: ${fmt(diff)}`, color: 'text-slate-500' }
+    } else if (diff < -0.05) {
+      return { pct: 100, text: `Te pasaste: ${fmt(Math.abs(diff))}`, color: 'text-red-500 font-semibold' }
     } else {
       return { pct: 100, text: '¡Exacto!', color: 'text-emerald-500 font-semibold' }
     }
@@ -559,7 +604,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
     { key: 'proteinas',     label: 'Proteínas',     value: Math.round(totales.proteinas), target: targets.proteinas, unit: 'g',    color: 'red',    icon: Beef     },
     { key: 'grasas',        label: 'Grasas',        value: Math.round(totales.grasas),    target: targets.grasas,    unit: 'g',    color: 'amber',  icon: Droplets },
     { key: 'carbohidratos', label: 'Carbohidratos', value: Math.round(totales.carbohidratos), target: targets.carbohidratos, unit: 'g', color: 'lime',   icon: Wheat    },
-    { key: 'fibra',         label: 'Fibra',         value: Math.round(totales.fibra || 0),    target: targets.fibra || 0,    unit: 'g',    color: 'emerald',icon: Wheat    },
+    { key: 'fibra',         label: 'Fibra',         value: Math.round((totales.fibra || 0) * 10) / 10, target: targets.fibra || 0, unit: 'g', color: 'emerald', icon: Sprout, allowDecimal: true },
     { key: 'agua',          label: 'Agua',          value: 0, target: targets.agua_ml, unit: 'ml', color: 'blue', icon: Droplets, isWater: true },
   ]
 
@@ -570,7 +615,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
   return (
     <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sticky top-0 z-10 mb-6 backdrop-blur-md bg-white/90">
       <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-        {macros.map(({ label, value, target, unit, color, icon: Icon, isWater }) => {
+        {macros.map(({ label, value, target, unit, color, icon: Icon, isWater, allowDecimal }) => {
           if (isWater) {
             const liters = target ? (target / 1000).toFixed(1) : 0
             const vasos = target ? Math.round(target / 250) : 0
@@ -595,7 +640,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
             )
           }
 
-          const stat = getStatus(value, target)
+          const stat = getStatus(value, target, allowDecimal)
           
           return (
             <div key={label} className={`flex flex-col p-3 rounded-xl ${lightColors[color]} border border-white/50 shadow-sm relative overflow-hidden group`}>
@@ -780,7 +825,7 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey }) {
     }
   }
 
-  const handleSelect = (item) => {
+  const handleSelect = async (item) => {
     if (searchMode === 'alimentos') {
       // Alimento suelto → normalizado con campos _ internos
       onAdd(normalizeIngredient({
@@ -796,7 +841,33 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey }) {
       }))
     } else {
       // Receta → objeto jerárquico con sus ingredientes normalizados
-      const ingredientesNorm = (item.ingredientes || []).map(normalizeIngredient)
+      let rawIngredientes = Array.isArray(item.ingredientes) ? item.ingredientes : []
+      // Fallback para recetas anteriores cuyos ingredientes no traían fibra en el JSONB
+      const idsSinFibra = [...new Set(
+        rawIngredientes
+          .filter(ing => ing?.alimento_id && ing?._fibra == null && ing?.fibra == null && ing?.macros?.fibra == null)
+          .map(ing => ing.alimento_id)
+      )]
+      if (idsSinFibra.length > 0) {
+        try {
+          const { data: alimentosFibra } = await supabase
+            .from('alimentos')
+            .select('id, fibra')
+            .in('id', idsSinFibra)
+          if (Array.isArray(alimentosFibra) && alimentosFibra.length > 0) {
+            const fibraMap = new Map(alimentosFibra.map(a => [a.id, parseFloat(a.fibra) || 0]))
+            rawIngredientes = rawIngredientes.map(ing => (
+              ing?.alimento_id && fibraMap.has(ing.alimento_id) && ing?._fibra == null && ing?.fibra == null
+                ? { ...ing, fibra: fibraMap.get(ing.alimento_id) }
+                : ing
+            ))
+          }
+        } catch (err) {
+          console.error('No se pudo hidratar fibra faltante de ingredientes:', err)
+        }
+      }
+
+      const ingredientesNorm = rawIngredientes.map(normalizeIngredient)
       onAdd({
         _rowId:      `receta_${item.id}_${Date.now()}`,
         tipo:        'receta',
@@ -877,6 +948,7 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey }) {
             } else {
               const ingsPreview = (item.ingredientes || []).map(i => i.nombre).join(', ')
               const tipoLabel = String(item.tipo_comida || 'receta').replace(/_/g, ' ')
+              const recetaFibra = getRecetaFibra(item)
               return (
                 <button
                   key={item.id}
@@ -902,12 +974,12 @@ function AlimentoBuscador({ mealKey, onAdd, colorKey }) {
                     <span className="font-semibold text-slate-600">{item.ingredientes?.length || 0} ingredientes:</span> {ingsPreview || 'Sin ingredientes'}
                   </div>
 
-                  <div className="flex items-center gap-2 text-[10px] font-bold">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                     <span className="bg-orange-50 text-orange-700 px-1.5 py-0.5 rounded flex items-center gap-1"><Flame className="w-3 h-3 text-orange-500" />{Math.round(item.calorias || 0)} kcal</span>
                     <span className="bg-red-50 text-red-700 px-1.5 py-0.5 rounded">{Math.round(item.proteinas || 0)}g P</span>
                     <span className="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded">{Math.round(item.grasas || 0)}g G</span>
                     <span className="bg-lime-50 text-lime-700 px-1.5 py-0.5 rounded">{Math.round(item.carbohidratos || 0)}g C</span>
-                    <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded">{Math.round(item.fibra || 0)}g F</span>
+                    <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded flex items-center gap-1"><Sprout className="w-3 h-3 text-emerald-600" />{recetaFibra}g Fibra</span>
                   </div>
                 </button>
               )
@@ -1007,7 +1079,7 @@ function RecetaEntry({ entry, onIngredientChange, onRemoveEntry }) {
             {Math.round(totals.carbohidratos)}C
           </span>
           <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded">
-            {Math.round(totals.fibra || 0)}F
+            {Math.round((totals.fibra || 0) * 10) / 10}F
           </span>
           <button
             type="button"
@@ -1069,7 +1141,7 @@ function RecetaEntry({ entry, onIngredientChange, onRemoveEntry }) {
                 <td className="px-3 py-1.5 text-center text-red-600">{Math.round(totals.proteinas)}</td>
                 <td className="px-3 py-1.5 text-center text-amber-600">{Math.round(totals.grasas)}</td>
                 <td className="px-3 py-1.5 text-center text-lime-700">{Math.round(totals.carbohidratos)}</td>
-                <td className="px-3 py-1.5 text-center text-emerald-700">{Math.round(totals.fibra || 0)}</td>
+                <td className="px-3 py-1.5 text-center text-emerald-700">{Math.round((totals.fibra || 0) * 10) / 10}</td>
               </tr>
             </tfoot>
           </table>
@@ -1184,7 +1256,7 @@ function MealCard({ config, items, onAdd, onCantidadChange, onRemove, onIngredie
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Beef className="w-3 h-3 text-red-400" />Prot</span></th>
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Droplets className="w-3 h-3 text-amber-400" />Grasas</span></th>
                     <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Wheat className="w-3 h-3 text-lime-500" />Carbos</span></th>
-                    <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Wheat className="w-3 h-3 text-emerald-500" />Fibra</span></th>
+                    <th className="px-3 py-2 text-center"><span className="flex items-center justify-center gap-1"><Sprout className="w-3 h-3 text-emerald-500" />Fibra</span></th>
                     <th className="px-3 py-2 w-8" />
                   </tr>
                 </thead>
@@ -1244,7 +1316,14 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
     try {
       const ingredientes = items.map(item => {
         const { _rowId, ...rest } = item
-        return rest
+        return {
+          ...rest,
+          calorias: parseFloat(rest._calorias ?? rest.calorias) || 0,
+          proteinas: parseFloat(rest._proteinas ?? rest.proteinas) || 0,
+          grasas: parseFloat(rest._grasas ?? rest.grasas) || 0,
+          carbohidratos: parseFloat(rest._carbohidratos ?? rest.carbohidratos) || 0,
+          fibra: parseFloat(rest._fibra ?? rest.fibra) || 0,
+        }
       })
 
       let resolvedTenantId = tenantId
@@ -1270,8 +1349,8 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
         calorias: totals.calorias,
         proteinas: totals.proteinas,
         grasas: totals.grasas,
-        carbohidratos: totals.carbohidratos,
-        fibra: totals.fibra || 0,
+        carbohidratos: Math.round((totals.carbohidratos || 0) * 10) / 10,
+        fibra: Math.round((totals.fibra || 0) * 10) / 10,
         tenant_id: resolvedTenantId
       }
 

@@ -8,7 +8,19 @@ const MACRO_KEYS = ['calorias', 'proteinas', 'grasas', 'carbohidratos', 'fibra']
 
 // Lee el valor por porción_base de un ingrediente, tolerando ambos formatos guardados:
 // 'calorias' (recetas creadas desde Mis Recetas) o '_calorias' (guardadas desde el Plan).
-const readBaseValue = (ing, key) => parseFloat(ing[`_${key}`] ?? ing[key]) || 0
+const readBaseValue = (ing, key) => {
+  const direct = ing?.[`_${key}`] ?? ing?.[key]
+  if (direct !== undefined && direct !== null && direct !== '') {
+    return parseFloat(direct) || 0
+  }
+  const scaled = ing?.macros?.[key]
+  if (scaled !== undefined && scaled !== null && scaled !== '') {
+    const cant = parseFloat(ing?.cantidad) || parseFloat(ing?.porcion_base) || 100
+    const base = parseFloat(ing?.porcion_base) || 100
+    return cant > 0 ? Math.round(((parseFloat(scaled) || 0) * (base / cant)) * 10) / 10 : 0
+  }
+  return 0
+}
 
 // ── Cálculo de macros de un alimento ajustado por cantidad ──────────────────────
 function calcMacros(item) {
@@ -21,10 +33,13 @@ function calcMacros(item) {
 // ── Suma los macros totales de los ingredientes ────────────────────────────────
 function calcRecipeTotals(ingredientes) {
   const zero = Object.fromEntries(MACRO_KEYS.map(key => [key, 0]))
-  return ingredientes.reduce((acc, ing) => {
+  const sums = ingredientes.reduce((acc, ing) => {
     const m = calcMacros(ing)
     return Object.fromEntries(MACRO_KEYS.map(key => [key, acc[key] + m[key]]))
   }, zero)
+  return Object.fromEntries(
+    MACRO_KEYS.map(key => [key, Math.round((sums[key] || 0) * 10) / 10])
+  )
 }
 
 // ── Convierte un ingrediente guardado al formato de edición (id de fila + macros canónicos) ──
@@ -82,12 +97,38 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
   }, [])
 
   useEffect(() => {
+    let active = true
     if (isOpen) {
       if (receta) {
         // Modo edición: precarga nombre, tipo de comida e ingredientes con sus cantidades
         setNombre(receta.nombre || '')
         setTipoComida(receta.tipo_comida || 'desayuno')
-        setIngredientes((receta.ingredientes || []).map(toEditableIngredient))
+        const rawIngs = receta.ingredientes || []
+        setIngredientes(rawIngs.map(toEditableIngredient))
+
+        // Si es una receta antigua sin fibra guardada en sus ingredientes, intentamos hidratarla desde alimentos
+        const idsFaltantes = [...new Set(
+          rawIngs
+            .filter(i => i?.alimento_id && i?._fibra == null && i?.fibra == null && i?.macros?.fibra == null)
+            .map(i => i.alimento_id)
+        )]
+        if (idsFaltantes.length > 0) {
+          supabase
+            .from('alimentos')
+            .select('id, fibra')
+            .in('id', idsFaltantes)
+            .then(({ data }) => {
+              if (!active || !Array.isArray(data) || data.length === 0) return
+              const fibraMap = new Map(data.map(a => [a.id, parseFloat(a.fibra) || 0]))
+              setIngredientes(prev =>
+                prev.map(ing => (
+                  ing.alimento_id && fibraMap.has(ing.alimento_id) && !ing.fibra
+                    ? { ...ing, fibra: fibraMap.get(ing.alimento_id) }
+                    : ing
+                ))
+              )
+            })
+        }
       } else {
         setNombre('')
         setTipoComida('desayuno')
@@ -99,7 +140,10 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
       setSearchError(null)
       setError(null)
     }
-    return () => clearTimeout(searchTimeoutRef.current)
+    return () => {
+      active = false
+      clearTimeout(searchTimeoutRef.current)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, receta?.id])
 
@@ -169,13 +213,13 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
       _rowId: crypto.randomUUID(),
       alimento_id: item.id,
       nombre: item.nombre,
-      cantidad: item.porcion_base || 100, // Empieza con la porción base
-      porcion_base: item.porcion_base || 100,
-      calorias: item.calorias || 0,
-      proteinas: item.proteinas || 0,
-      grasas: item.grasas || 0,
-      carbohidratos: item.carbohidratos || 0,
-      fibra: item.fibra || 0,
+      cantidad: parseFloat(item.porcion_base) || 100, // Empieza con la porción base
+      porcion_base: parseFloat(item.porcion_base) || 100,
+      calorias: parseFloat(item.calorias) || 0,
+      proteinas: parseFloat(item.proteinas) || 0,
+      grasas: parseFloat(item.grasas) || 0,
+      carbohidratos: parseFloat(item.carbohidratos) || 0,
+      fibra: parseFloat(item.fibra) || 0,
     }
     setIngredientes(prev => [...prev, newIng])
     setQuery('')
@@ -208,12 +252,18 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
     setError(null)
 
     try {
-      // Garantizamos cantidades numéricas válidas antes de calcular y persistir
+      // Garantizamos cantidades numéricas válidas y fibra base preservada en cada ingrediente del JSONB
       const cleanIngredientes = ingredientes.map(ing => {
         const { _rowId, ...rest } = ing
         return {
           ...rest,
           cantidad: Number(ing.cantidad) || 0,
+          porcion_base: Number(ing.porcion_base) || 100,
+          calorias: readBaseValue(ing, 'calorias'),
+          proteinas: readBaseValue(ing, 'proteinas'),
+          grasas: readBaseValue(ing, 'grasas'),
+          carbohidratos: readBaseValue(ing, 'carbohidratos'),
+          fibra: readBaseValue(ing, 'fibra'),
         }
       })
 
@@ -227,7 +277,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
         proteinas: totals.proteinas,
         grasas: totals.grasas,
         carbohidratos: totals.carbohidratos,
-        fibra: totals.fibra || 0,
+        fibra: Math.round((totals.fibra || 0) * 10) / 10,
       }
 
       if (isEdit) {
@@ -372,7 +422,9 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
                       className="w-full flex items-center justify-between px-4 py-2 hover:bg-indigo-50 transition-colors text-left cursor-pointer"
                     >
                       <span className="text-sm font-medium text-slate-800 truncate pr-2">{item.nombre}</span>
-                      <span className="text-xs font-semibold text-orange-600 whitespace-nowrap">{item.calorias ?? '—'} kcal / {item.porcion_base ?? 100}g</span>
+                      <span className="text-xs font-semibold text-orange-600 whitespace-nowrap">
+                        {item.calorias ?? '—'} kcal · {parseFloat(item.fibra) || 0}g fibra / {item.porcion_base ?? 100}g
+                      </span>
                     </button>
                   ))}
                 </div>,
@@ -462,7 +514,7 @@ export default function ModalCrearReceta({ isOpen, onClose, onSuccess, tenantId,
             </div>
             <div className="flex items-center gap-1.5">
               <div className="bg-emerald-100 p-1.5 rounded-md text-emerald-600"><Sprout className="w-3.5 h-3.5" /></div>
-              <div><p className="text-slate-400 text-[10px] uppercase">Fibra</p><p className="text-emerald-700 text-sm">{Math.round(totals.fibra || 0)}g</p></div>
+              <div><p className="text-slate-400 text-[10px] uppercase">Fibra</p><p className="text-emerald-700 text-sm">{Math.round((totals.fibra || 0) * 10) / 10}g</p></div>
             </div>
           </div>
 
