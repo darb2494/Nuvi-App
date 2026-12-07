@@ -24,7 +24,6 @@ import TabDietocalculo from './TabDietocalculo'
 import TabDistribucion from './TabDistribucion'
 import TabVistaPrevia from './TabVistaPrevia'
 import DietocalculoPrint from './DietocalculoPrint'
-import RecomendacionesGeneralesCard from '../RecomendacionesGeneralesCard'
 
 const ACTIVE_STORAGE_KEY = 'nuvi_dietocalculo_beta_active'
 const DRAFTS_STORAGE_KEY = 'nuvi_dietocalculo_beta_drafts'
@@ -931,12 +930,6 @@ export default function DietocalculoSMAE({
           onExportPDF={handlePrint}
         />
       )}
-
-      {/* Recomendaciones Generales (sincronizadas con Historial de Evolución y Dossier PDF) */}
-      <RecomendacionesGeneralesCard
-        pacienteId={pacienteId}
-        tenantId={patientSource?.tenant_id}
-      />
 
       {/* Plantilla de impresión 100% aislada (no usa print:block para no filtrarse a otros módulos) */}
       <div className="hidden" aria-hidden="true">

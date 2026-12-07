@@ -10,7 +10,7 @@ import {
  * del paciente (almacenadas en public.dossier_anexos_paciente).
  * Sincronizada entre DietocalculoSMAE.jsx y HistorialEvolucion.jsx.
  */
-export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = null }) {
+export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = null, rows = 10, onSaved = null }) {
   const [texto, setTexto] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -55,6 +55,7 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
     try {
       const saved = await saveRecomendacionesGenerales(pacienteId, tenantId, texto)
       setTexto(saved.recomendaciones_generales || '')
+      onSaved?.(saved)
       setSavedOk(true)
       setTimeout(() => setSavedOk(false), 3500)
     } catch (err) {
@@ -102,7 +103,7 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
               setTexto(e.target.value)
               if (savedOk) setSavedOk(false)
             }}
-            rows={5}
+            rows={rows}
             placeholder="Escribe aquí pautas de hidratación, descanso, horarios, actividad física, suplementación o indicaciones clínicas generales para cerrar el Dossier del paciente…"
             className="w-full px-4 py-3 text-sm text-slate-800 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all resize-y leading-relaxed"
           />

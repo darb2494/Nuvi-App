@@ -3,7 +3,6 @@ import { TrendingDown, TrendingUp, Activity, Scale, Dumbbell, User, Info, Printe
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from './DossierIntegralPrint'
 import ExportDashboardModal from './ExportDashboardModal'
-import RecomendacionesGeneralesCard from './RecomendacionesGeneralesCard'
 import {
   ResponsiveContainer,
   LineChart,
@@ -479,9 +478,6 @@ export default function HistorialEvolucion({ pacienteId, tenantId = null }) {
       </div>
         </>
       )}
-
-      {/* 5. Recomendaciones Generales (sincronizadas con Dietocálculo SMAE y Dossier PDF) */}
-      <RecomendacionesGeneralesCard pacienteId={pacienteId} tenantId={tenantId} />
 
       {/* MODAL DE CONFIGURACIÓN DE EXPORTACIÓN DOSSIER */}
       {showExportModal && (

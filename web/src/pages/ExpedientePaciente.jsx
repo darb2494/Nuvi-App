@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { 
-  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2
+  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2, FileText
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
@@ -18,8 +18,10 @@ import AntropometriaISAK from '../components/AntropometriaISAK'
 import ExportDashboardModal from '../components/ExportDashboardModal'
 import AnamnesisForm from '../components/AnamnesisForm'
 import DietocalculoSMAE from '../components/dietocalculo/DietocalculoSMAE'
+import RecomendacionesGeneralesCard from '../components/RecomendacionesGeneralesCard'
 import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
+import { EMPTY_DOSSIER_ANEXOS, fetchDossierAnexosPaciente } from '../lib/dossierAnexos'
 
 const OBJETIVO_LABELS = {
   0.8: 'Pérdida agresiva (-20%)',
@@ -70,6 +72,7 @@ export default function ExpedientePaciente() {
   const [savingNota, setSavingNota] = useState(false)
   const [notaGuardada, setNotaGuardada] = useState(false)
   const [notaError, setNotaError] = useState(null)
+  const [dossierAnexos, setDossierAnexos] = useState(EMPTY_DOSSIER_ANEXOS)
 
   const dossierRef = useRef(null)
 
@@ -101,6 +104,11 @@ export default function ExpedientePaciente() {
     setShowExportModal(true)
     fetchDietocalculosPaciente()
     fetchPerfilPro()
+    if (id) {
+      fetchDossierAnexosPaciente(id)
+        .then((anexos) => setDossierAnexos(anexos))
+        .catch(() => {})
+    }
   }
 
   const handlePrintAction = useReactToPrint({
@@ -433,6 +441,7 @@ export default function ExpedientePaciente() {
     { id: 'seguimiento', label: 'Seguimiento Clínico' },
     { id: 'plan',       label: 'Plan Nutricional'  },
     { id: 'dietocalculo_smae', label: 'Dietocálculo SMAE', badge: 'Beta' },
+    { id: 'recomendaciones', label: 'Recomendaciones', icon: FileText },
     { id: 'evolucion',  label: 'Evolución'         },
     { id: 'historial',  label: 'Historial Planes'  },
   ]
@@ -561,21 +570,25 @@ export default function ExpedientePaciente() {
       {/* ── Navegación por Pestañas ─────────────────────────────────────────── */}
       <div className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <nav className="flex overflow-x-auto hide-scrollbar">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id} onClick={() => setActiveTab(tab.id)}
-              className={`whitespace-nowrap py-4 px-6 border-b-2 font-medium text-sm transition-colors cursor-pointer ${
-                activeTab === tab.id ? 'border-teal-500 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {tab.badge && (
-                <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-700">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          ))}
+          {tabs.map((tab) => {
+            const TabIcon = tab.icon
+            return (
+              <button
+                key={tab.id} onClick={() => setActiveTab(tab.id)}
+                className={`whitespace-nowrap py-4 px-6 border-b-2 font-medium text-sm transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  activeTab === tab.id ? 'border-teal-500 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {TabIcon && <TabIcon className="w-4 h-4 shrink-0" />}
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span className="ml-0.5 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-700">
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
         </nav>
       </div>
 
@@ -836,6 +849,20 @@ export default function ExpedientePaciente() {
         )}
 
         {/* ================================================================
+            PESTAÑA: RECOMENDACIONES GENERALES
+            ================================================================ */}
+        {activeTab === 'recomendaciones' && (
+          <div className="max-w-5xl mx-auto animate-in slide-in-from-bottom-2 fade-in duration-300">
+            <RecomendacionesGeneralesCard
+              pacienteId={id}
+              tenantId={paciente?.tenant_id}
+              rows={12}
+              onSaved={(saved) => setDossierAnexos(saved)}
+            />
+          </div>
+        )}
+
+        {/* ================================================================
             PESTAÑA: EVOLUCIÓN
             ================================================================ */}
         {activeTab === 'evolucion' && (
@@ -916,6 +943,7 @@ export default function ExpedientePaciente() {
           listaDietocalculos={listaDietocalculos}
           loadingDietocalculos={loadingDietocalculos}
           perfilProfesional={perfilProfesional}
+          dossierAnexos={dossierAnexos}
         />
       )}
 
@@ -928,7 +956,7 @@ export default function ExpedientePaciente() {
             themeConfig={printConfig?.themeConfig}
             perfilProfesional={perfilProfesional}
             dietocalculo={dietocalculoParaDossier}
-            dossierAnexos={printConfig?.dossierAnexos}
+            dossierAnexos={printConfig?.dossierAnexos || dossierAnexos}
             datos={datosTotalesDelPaciente}
             data={datosTotalesDelPaciente}
           />
