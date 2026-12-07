@@ -12,6 +12,7 @@ import {
   fetchDossierAnexosPaciente,
   normalizeDossierAnexos,
 } from '../lib/dossierAnexos'
+import { hasRichTextContent } from '../lib/richTextSanitizer'
 import {
   ALL_ALIMENTOS_INTERCAMBIOS_IDS,
   TOTAL_ALIMENTOS_INTERCAMBIOS,
@@ -52,7 +53,7 @@ function buildDossierConfig(
   const hasSelectedDieto = Boolean(exportConfig.incluirDietocalculo && dietocalculoSeleccionado)
   const safeAnexos = normalizeDossierAnexos(dossierAnexos)
   const hasInforme = safeAnexos.informe_antropometrico_urls.length > 0
-  const hasRecs = safeAnexos.recomendaciones_generales.trim().length > 0
+  const hasRecs = hasRichTextContent(safeAnexos.recomendaciones_generales)
   return {
     // Claves legado que ya consume DossierIntegralPrint
     basicos:       Boolean(exportConfig.datosGenerales),
@@ -404,7 +405,7 @@ export default function ExportDashboardModal({
     ? anexosPaciente.recomendaciones_generales
     : ''
   const hasInformeAntropometrico = informeUrls.length > 0
-  const hasRecomendacionesGenerales = recomendacionesTexto.trim().length > 0
+  const hasRecomendacionesGenerales = hasRichTextContent(recomendacionesTexto)
 
   // Reiniciar estado limpio y rehidratar preferencias al abrir
   useEffect(() => {

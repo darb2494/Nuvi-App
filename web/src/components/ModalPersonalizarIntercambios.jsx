@@ -9,6 +9,7 @@ import {
   ALL_ALIMENTOS_INTERCAMBIOS_IDS,
   TOTAL_ALIMENTOS_INTERCAMBIOS,
   getListaAlimentoIds,
+  getListaColorPalette,
 } from '../data/listaIntercambiosUCV'
 
 const VALID_FOOD_IDS_SET = new Set(ALL_ALIMENTOS_INTERCAMBIOS_IDS)
@@ -50,7 +51,8 @@ function sanitizeNotasPorGrupo(raw) {
 /**
  * Checkbox visual con soporte para estado checked / indeterminate / unchecked.
  */
-function TriStateCheckbox({ checked, indeterminate = false, onChange, ariaLabel }) {
+function TriStateCheckbox({ checked, indeterminate = false, onChange, ariaLabel, accentColor = '#0d9488' }) {
+  const isActive = checked || indeterminate
   return (
     <button
       type="button"
@@ -62,10 +64,15 @@ function TriStateCheckbox({ checked, indeterminate = false, onChange, ariaLabel 
         onChange(!checked)
       }}
       className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-        checked || indeterminate
-          ? 'bg-teal-600 border-teal-600 text-white'
-          : 'bg-white border-slate-300 hover:border-teal-500 text-transparent'
+        isActive
+          ? 'text-white'
+          : 'bg-white border-slate-300 text-transparent'
       }`}
+      style={
+        isActive
+          ? { backgroundColor: accentColor, borderColor: accentColor }
+          : undefined
+      }
     >
       {indeterminate ? (
         <Minus className="w-3 h-3 stroke-[3]" />
@@ -301,6 +308,7 @@ export default function ModalPersonalizarIntercambios({
   if (!isOpen) return null
 
   const activeLista = LISTAS_INTERCAMBIOS_UCV.find(l => l.id === activeTabId) || LISTAS_INTERCAMBIOS_UCV[0]
+  const activePalette = getListaColorPalette(activeLista)
 
   return (
     <div
@@ -393,33 +401,43 @@ export default function ModalPersonalizarIntercambios({
                 const activeInList = allIds.filter(id => !excluidosSet.has(id)).length
                 const hasNote = Boolean((notasPorGrupo[lista.id] || '').trim())
                 const selected = lista.id === activeTabId
+                const palette = getListaColorPalette(lista)
                 return (
                   <button
                     key={lista.id}
                     type="button"
                     onClick={() => setActiveTabId(lista.id)}
                     className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300 hover:text-slate-900'
+                      selected ? 'shadow-xs' : 'bg-white text-slate-700 hover:opacity-95'
                     }`}
+                    style={
+                      selected
+                        ? { backgroundColor: palette.headerBg, borderColor: palette.accent, color: '#ffffff' }
+                        : { backgroundColor: '#ffffff', borderColor: palette.border, color: '#334155' }
+                    }
                   >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: selected ? '#ffffff' : palette.accent }}
+                    />
                     <span>{lista.tituloCorto || lista.titulo}</span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                      className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold"
+                      style={
                         selected
-                          ? 'bg-white/20 text-white'
+                          ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
                           : activeInList < allIds.length
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-100 text-slate-600'
-                      }`}
+                            ? { backgroundColor: '#fef3c7', color: '#92400e' }
+                            : { backgroundColor: palette.softBg, color: palette.text }
+                      }
                     >
                       {activeInList}/{allIds.length}
                     </span>
                     {hasNote && (
                       <span
                         title="Este grupo tiene nota clínica"
-                        className={`w-2 h-2 rounded-full ${selected ? 'bg-amber-300' : 'bg-teal-500'}`}
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: selected ? '#fde68a' : palette.accent }}
                       />
                     )}
                   </button>
@@ -457,11 +475,24 @@ export default function ModalPersonalizarIntercambios({
               </div>
             ) : (
               <div className="space-y-5">
-                {searchGroups.map(({ lista, subgrupos }) => (
+                {searchGroups.map(({ lista, subgrupos }) => {
+                  const palette = getListaColorPalette(lista)
+                  return (
                   <div key={lista.id} className="space-y-2.5">
-                    <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-teal-50 border border-teal-100">
-                      <span className="text-xs font-black text-teal-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <div
+                      className="flex items-center justify-between px-3 py-2 rounded-xl border"
+                      style={{
+                        backgroundColor: palette.softBg,
+                        borderColor: palette.border,
+                        borderLeftWidth: '4px',
+                        borderLeftColor: palette.accent,
+                      }}
+                    >
+                      <span
+                        className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+                        style={{ color: palette.text }}
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: palette.accent }} />
                         {lista.titulo}
                       </span>
                     </div>
@@ -471,21 +502,26 @@ export default function ModalPersonalizarIntercambios({
                       const allChecked = sgIds.length > 0 && activeCount === sgIds.length
                       const indeterminate = activeCount > 0 && activeCount < sgIds.length
                       return (
-                        <div key={sg.id} className="border border-slate-200 rounded-xl overflow-hidden">
+                        <div key={sg.id} className="border rounded-xl overflow-hidden" style={{ borderColor: palette.border }}>
                           <div
                             onClick={() => toggleManyItems(sgIds, !allChecked)}
-                            className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                            className="px-4 py-2.5 border-b flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                            style={{ backgroundColor: palette.softBg, borderBottomColor: palette.border }}
                           >
                             <div className="flex items-center gap-2.5">
                               <TriStateCheckbox
                                 checked={allChecked}
                                 indeterminate={indeterminate}
+                                accentColor={palette.accent}
                                 onChange={(next) => toggleManyItems(sgIds, next)}
                                 ariaLabel={`Marcar o desmarcar ${sg.nombre}`}
                               />
-                              <span className="text-xs font-extrabold text-slate-800">{sg.nombre}</span>
+                              <span className="text-xs font-extrabold uppercase tracking-wide" style={{ color: palette.text }}>{sg.nombre}</span>
                             </div>
-                            <span className="text-[11px] font-semibold text-slate-500">
+                            <span
+                              className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-white/80"
+                              style={{ color: palette.text }}
+                            >
                               {activeCount}/{sgIds.length} activos
                             </span>
                           </div>
@@ -503,6 +539,7 @@ export default function ModalPersonalizarIntercambios({
                                   <div className="flex items-center gap-3 min-w-0">
                                     <TriStateCheckbox
                                       checked={checked}
+                                      accentColor={palette.accent}
                                       onChange={(next) => toggleItem(item.id, next)}
                                       ariaLabel={item.alimento}
                                     />
@@ -524,15 +561,26 @@ export default function ModalPersonalizarIntercambios({
                       )
                     })}
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )
           ) : (
             /* ── VISTA POR PESTAÑA DEL GRUPO SELECCIONADO ────────────────── */
             <div className="space-y-4">
               {/* Info rápida del grupo */}
-              <div className="rounded-xl bg-teal-50/60 border border-teal-100 p-3.5 text-xs text-slate-700 space-y-1">
-                <p className="font-black text-teal-900 uppercase tracking-wider">{activeLista.titulo}</p>
+              <div
+                className="rounded-xl border p-3.5 text-xs text-slate-700 space-y-1"
+                style={{
+                  backgroundColor: activePalette.softBg,
+                  borderColor: activePalette.border,
+                  borderLeftWidth: '4px',
+                  borderLeftColor: activePalette.accent,
+                }}
+              >
+                <p className="font-black uppercase tracking-wider" style={{ color: activePalette.text }}>
+                  {activeLista.titulo}
+                </p>
                 {activeLista.aporteResumen && <p className="leading-relaxed">{activeLista.aporteResumen}</p>}
                 {activeLista.medidasGenerales && (
                   <p className="text-slate-600">
@@ -554,23 +602,30 @@ export default function ModalPersonalizarIntercambios({
                 const allChecked = allIds.length > 0 && activeCount === allIds.length
                 const indeterminate = activeCount > 0 && activeCount < allIds.length
                 return (
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="border rounded-xl overflow-hidden" style={{ borderColor: activePalette.border }}>
                     <div
                       onClick={() => toggleManyItems(allIds, !allChecked)}
-                      className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                      className="px-4 py-2.5 border-b flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      style={{ backgroundColor: activePalette.softBg, borderBottomColor: activePalette.border }}
                     >
                       <div className="flex items-center gap-2.5">
                         <TriStateCheckbox
                           checked={allChecked}
                           indeterminate={indeterminate}
+                          accentColor={activePalette.accent}
                           onChange={(next) => toggleManyItems(allIds, next)}
                           ariaLabel="Marcar o desmarcar grupo completo"
                         />
-                        <span className="text-xs font-extrabold text-slate-800">
+                        <span className="text-xs font-extrabold" style={{ color: activePalette.text }}>
                           Marcar / Desmarcar grupo completo ({activeCount}/{allIds.length})
                         </span>
                       </div>
-                      <span className="text-[11px] font-semibold text-slate-500">Porción estándar</span>
+                      <span
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-white/80"
+                        style={{ color: activePalette.text }}
+                      >
+                        Porción estándar
+                      </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-slate-100">
                       {items.map((item) => {
@@ -586,6 +641,7 @@ export default function ModalPersonalizarIntercambios({
                             <div className="flex items-center gap-2.5 min-w-0">
                               <TriStateCheckbox
                                 checked={checked}
+                                accentColor={activePalette.accent}
                                 onChange={(next) => toggleItem(item.id, next)}
                                 ariaLabel={item.alimento}
                               />
@@ -609,24 +665,29 @@ export default function ModalPersonalizarIntercambios({
                     const indeterminate = activeCount > 0 && activeCount < sgIds.length
 
                     return (
-                      <div key={sg.id} className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div key={sg.id} className="border rounded-xl overflow-hidden" style={{ borderColor: activePalette.border }}>
                         {/* Cabecera del subgrupo con toggle completo */}
                         <div
                           onClick={() => toggleManyItems(sgIds, !allChecked)}
-                          className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/80 transition-colors"
+                          className="px-4 py-2.5 border-b flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                          style={{ backgroundColor: activePalette.softBg, borderBottomColor: activePalette.border }}
                         >
                           <div className="flex items-center gap-2.5">
                             <TriStateCheckbox
                               checked={allChecked}
                               indeterminate={indeterminate}
+                              accentColor={activePalette.accent}
                               onChange={(next) => toggleManyItems(sgIds, next)}
                               ariaLabel={`Marcar o desmarcar subgrupo ${sg.nombre}`}
                             />
-                            <span className="text-xs font-black text-slate-800 uppercase tracking-wide">
+                            <span className="text-xs font-black uppercase tracking-wide" style={{ color: activePalette.text }}>
                               {sg.nombre}
                             </span>
                           </div>
-                          <span className="text-[11px] font-semibold text-slate-500">
+                          <span
+                            className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-white/80"
+                            style={{ color: activePalette.text }}
+                          >
                             Marcar / Desmarcar subgrupo completo ({activeCount}/{sgIds.length})
                           </span>
                         </div>
@@ -647,6 +708,7 @@ export default function ModalPersonalizarIntercambios({
                                   <div className="mt-0.5 sm:mt-0">
                                     <TriStateCheckbox
                                       checked={checked}
+                                      accentColor={activePalette.accent}
                                       onChange={(next) => toggleItem(item.id, next)}
                                       ariaLabel={item.alimento}
                                     />
@@ -672,12 +734,19 @@ export default function ModalPersonalizarIntercambios({
               )}
 
               {/* Campo de Nota clínica para ESTE grupo */}
-              <div className="border border-teal-200/80 bg-teal-50/40 rounded-2xl p-4 space-y-2">
+              <div
+                className="border rounded-2xl p-4 space-y-2"
+                style={{
+                  backgroundColor: activePalette.softBg,
+                  borderColor: activePalette.border,
+                }}
+              >
                 <label
                   htmlFor={`nota-grupo-${activeLista.id}`}
-                  className="flex items-center gap-2 text-xs font-extrabold text-slate-800"
+                  className="flex items-center gap-2 text-xs font-extrabold"
+                  style={{ color: activePalette.text }}
                 >
-                  <FileText className="w-4 h-4 text-teal-600 shrink-0" />
+                  <FileText className="w-4 h-4 shrink-0" style={{ color: activePalette.accent }} />
                   Nota clínica para este grupo (aparecerá al final de esta tabla en el PDF)
                 </label>
                 <textarea
@@ -686,7 +755,7 @@ export default function ModalPersonalizarIntercambios({
                   value={notasPorGrupo[activeLista.id] || ''}
                   onChange={(e) => handleNoteChange(activeLista.id, e.target.value)}
                   placeholder={GROUP_NOTE_PLACEHOLDERS[activeLista.id] || 'Escribe indicaciones clínicas específicas para este grupo de alimentos...'}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 resize-y"
+                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/20 resize-y"
                 />
               </div>
             </div>

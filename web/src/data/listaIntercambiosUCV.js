@@ -18,6 +18,60 @@ export const LISTA_INTERCAMBIOS_UCV_META = {
   ],
 }
 
+export const LISTAS_INTERCAMBIOS_COLORES = {
+  'lista-1-leche': {
+    accent: '#0284c7',
+    headerBg: '#0284c7',
+    softBg: '#f0f9ff',
+    border: '#bae6fd',
+    text: '#0369a1',
+  },
+  'lista-2-hortalizas': {
+    accent: '#059669',
+    headerBg: '#059669',
+    softBg: '#ecfdf5',
+    border: '#a7f3d0',
+    text: '#047857',
+  },
+  'lista-3-frutas': {
+    accent: '#e11d48',
+    headerBg: '#e11d48',
+    softBg: '#fff1f2',
+    border: '#fecdd3',
+    text: '#be123c',
+  },
+  'lista-4-almidones': {
+    accent: '#d97706',
+    headerBg: '#d97706',
+    softBg: '#fffbeb',
+    border: '#fde68a',
+    text: '#b45309',
+  },
+  'lista-5-carnes': {
+    accent: '#dc2626',
+    headerBg: '#dc2626',
+    softBg: '#fef2f2',
+    border: '#fecaca',
+    text: '#b91c1c',
+  },
+  'lista-6-grasas': {
+    accent: '#7c3aed',
+    headerBg: '#7c3aed',
+    softBg: '#f5f3ff',
+    border: '#ddd6fe',
+    text: '#6d28d9',
+  },
+}
+
+export function getListaColorPalette(listaOrId) {
+  const id = typeof listaOrId === 'string' ? listaOrId : listaOrId?.id
+  return (
+    (typeof listaOrId === 'object' && listaOrId?.colorPalette) ||
+    LISTAS_INTERCAMBIOS_COLORES[id] ||
+    LISTAS_INTERCAMBIOS_COLORES['lista-1-leche']
+  )
+}
+
 export const LISTAS_INTERCAMBIOS_UCV = [
   // =========================================================================
   // LISTA Nº 1: LECHE Y SUSTITUTOS (17 alimentos)
@@ -27,6 +81,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 1,
     titulo: 'LISTA Nº 1: LECHE Y SUSTITUTOS',
     tituloCorto: '1. Leche y Sustitutos',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-1-leche'],
     paginaFuente: 2,
     aporteIntro: 'Un intercambio de leche aporta:',
     tablaAportes: {
@@ -92,6 +147,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 2,
     titulo: 'LISTA Nº 2: HORTALIZAS Y VEGETALES',
     tituloCorto: '2. Hortalizas y Vegetales',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-2-hortalizas'],
     paginaFuente: 3,
     aporteResumen:
       'Un intercambio contiene: 5 gramos de carbohidratos, 2 gramos de proteínas, fibra dietética (0,5 gramos en vegetales licuados y 2 gramos en vegetales enteros) y aportan 25 calorías.',
@@ -154,6 +210,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 3,
     titulo: 'LISTA Nº 3: FRUTAS',
     tituloCorto: '3. Frutas',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-3-frutas'],
     paginaFuente: '4-5',
     aporteResumen:
       'Un intercambio de frutas contiene: 15 gramos de carbohidratos, fibra dietética (0,5 gramos en frutas licuadas o en jugo o batido y 2 gramos en frutas enteras, congeladas y deshidratadas) y aportan 60 calorías.',
@@ -237,6 +294,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 4,
     titulo: 'LISTA Nº 4: ALMIDONES, CEREALES Y PANES',
     tituloCorto: '4. Almidones y Cereales',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-4-almidones'],
     paginaFuente: '6-8',
     aporteResumen:
       'Un intercambio de almidones, cereales y panes contiene: 2 a 3 gramos de proteínas, 15 gramos de carbohidratos, grasas (0 a 5 gramos) fibra dietética y aportan 80 calorías.',
@@ -384,6 +442,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 5,
     titulo: 'LISTA Nº 5: CARNES O SUSTITUTOS',
     tituloCorto: '5. Carnes y Sustitutos',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-5-carnes'],
     paginaFuente: 9,
     aporteIntro: 'Un intercambio de carne aporta:',
     tablaAportes: {
@@ -485,6 +544,7 @@ export const LISTAS_INTERCAMBIOS_UCV = [
     numero: 6,
     titulo: 'LISTA Nº 6: GRASAS',
     tituloCorto: '6. Grasas',
+    colorPalette: LISTAS_INTERCAMBIOS_COLORES['lista-6-grasas'],
     paginaFuente: 10,
     aporteResumen: 'Un intercambio de grasas contiene: 5 gramos de grasas y aportan 45 calorías.',
     tipoTabla: 'estandar',

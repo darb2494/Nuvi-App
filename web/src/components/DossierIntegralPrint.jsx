@@ -6,7 +6,12 @@ import {
 import {
   LISTA_INTERCAMBIOS_UCV_META,
   LISTAS_INTERCAMBIOS_UCV,
+  getListaColorPalette,
 } from '../data/listaIntercambiosUCV'
+import {
+  sanitizeRichTextHtml,
+  hasRichTextContent,
+} from '../lib/richTextSanitizer'
 import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Legend,
   LineChart, Line
@@ -154,11 +159,14 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
   const informeUrls = Array.isArray(anexos?.informe_antropometrico_urls)
     ? anexos.informe_antropometrico_urls.filter(u => typeof u === 'string' && u.trim().length > 0)
     : []
-  const recomendacionesTexto = typeof anexos?.recomendaciones_generales === 'string'
-    ? anexos.recomendaciones_generales.trim()
+  const recomendacionesRaw = typeof anexos?.recomendaciones_generales === 'string'
+    ? anexos.recomendaciones_generales
+    : ''
+  const recomendacionesSanitizadasHtml = hasRichTextContent(recomendacionesRaw)
+    ? sanitizeRichTextHtml(recomendacionesRaw)
     : ''
   const showInformeAntropometrico = Boolean(activeConfig?.incluirInformeAntropometrico && informeUrls.length > 0)
-  const showRecomendacionesGenerales = Boolean(activeConfig?.incluirRecomendacionesGenerales && recomendacionesTexto.length > 0)
+  const showRecomendacionesGenerales = Boolean(activeConfig?.incluirRecomendacionesGenerales && recomendacionesSanitizadasHtml.length > 0)
 
   const hasPriorSections = Boolean(
     (activeConfig.datosGenerales ?? activeConfig.basicos) ||
@@ -1156,18 +1164,19 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                   ? (lista.alimentosSimples || []).slice(midpoint)
                   : []
                 const notaGrupo = String(notasIntercambiosPorGrupo?.[lista.id] || '').trim()
+                const groupPalette = getListaColorPalette(lista)
 
                 return (
                   <div
                     key={lista.id}
                     className={`${listaIdx > 0 ? 'pt-1' : ''} space-y-2.5`}
                   >
-                    {/* Cabecera del Grupo con color de marca del nutricionista */}
+                    {/* Cabecera del Grupo con paleta diferenciada del grupo */}
                     <div
                       className="rounded-xl px-4 py-2 flex items-center justify-between gap-3"
                       style={{
-                        backgroundColor: primaryColor,
-                        borderColor: primaryColor,
+                        backgroundColor: groupPalette.headerBg,
+                        borderColor: groupPalette.accent,
                         color: '#ffffff',
                         WebkitPrintColorAdjust: 'exact',
                         printColorAdjust: 'exact',
@@ -1188,8 +1197,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                       <div
                         className="no-break break-inside-avoid rounded-xl px-3.5 py-2 text-[10px] text-slate-700 leading-relaxed border"
                         style={{
-                          backgroundColor: softBg,
-                          borderColor: softBorder,
+                          backgroundColor: groupPalette.softBg,
+                          borderColor: groupPalette.border,
                           WebkitPrintColorAdjust: 'exact',
                           printColorAdjust: 'exact',
                         }}
@@ -1201,16 +1210,20 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                     {/* Tabla de aportes por subtipo (Listas 1 y 5) */}
                     {lista.tablaAportes && (
                       <div
-                        className="no-break break-inside-avoid border border-slate-200 rounded-xl overflow-hidden bg-white"
-                        style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+                        className="no-break break-inside-avoid border rounded-xl overflow-hidden bg-white"
+                        style={{
+                          borderColor: groupPalette.border,
+                          breakAfter: 'avoid',
+                          pageBreakAfter: 'avoid',
+                        }}
                       >
                         {lista.aporteIntro && (
                           <div
                             className="px-3 py-1.5 text-[10px] font-bold border-b"
                             style={{
-                              backgroundColor: softBg,
-                              borderBottomColor: softBorder,
-                              color: primaryColor,
+                              backgroundColor: groupPalette.softBg,
+                              borderBottomColor: groupPalette.border,
+                              color: groupPalette.text,
                               WebkitPrintColorAdjust: 'exact',
                               printColorAdjust: 'exact',
                             }}
@@ -1267,14 +1280,21 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
 
                     {lista.medidaGeneralTitulo && (
                       <div
-                        className="no-break break-inside-avoid rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[10px] text-slate-700"
-                        style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+                        className="no-break break-inside-avoid rounded-xl border px-3.5 py-2 text-[10px] text-slate-700"
+                        style={{
+                          backgroundColor: groupPalette.softBg,
+                          borderColor: groupPalette.border,
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                          breakAfter: 'avoid',
+                          pageBreakAfter: 'avoid',
+                        }}
                       >
-                        <p className="font-bold text-slate-800 mb-1">{lista.medidaGeneralTitulo}</p>
+                        <p className="font-bold mb-1" style={{ color: groupPalette.text }}>{lista.medidaGeneralTitulo}</p>
                         <ul className="space-y-0.5 pl-1">
                           {(lista.medidasGenerales || []).map((mg, mIdx) => (
                             <li key={mIdx} className="flex items-start gap-1.5">
-                              <span className="font-bold" style={{ color: primaryColor }}>*</span>
+                              <span className="font-bold" style={{ color: groupPalette.accent }}>*</span>
                               <span>{mg}</span>
                             </li>
                           ))}
@@ -1293,15 +1313,18 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
 
                     {/* Tabla lista simple de 2 columnas (Lista 2: Hortalizas y Vegetales) */}
                     {lista.tipoTabla === 'lista_simple' && (
-                      <div className="no-break break-inside-avoid border border-slate-200 rounded-xl overflow-hidden bg-white">
+                      <div
+                        className="no-break break-inside-avoid border rounded-xl overflow-hidden bg-white"
+                        style={{ borderColor: groupPalette.border }}
+                      >
                         <table className="w-full text-[10px] border-collapse">
                           <thead>
                             <tr
                               className="border-b"
                               style={{
-                                backgroundColor: softBg,
-                                borderBottomColor: softBorder,
-                                color: primaryColor,
+                                backgroundColor: groupPalette.softBg,
+                                borderBottomColor: groupPalette.border,
+                                color: groupPalette.text,
                                 WebkitPrintColorAdjust: 'exact',
                                 printColorAdjust: 'exact',
                               }}
@@ -1345,16 +1368,17 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                           return (
                             <div
                               key={sub.id || sub.nombre}
-                              className={`${isCompactSubgroup ? 'no-break break-inside-avoid ' : ''}border border-slate-200 rounded-xl overflow-hidden bg-white`}
+                              className={`${isCompactSubgroup ? 'no-break break-inside-avoid ' : ''}border rounded-xl overflow-hidden bg-white`}
+                              style={{ borderColor: groupPalette.border }}
                             >
                               <table className="w-full text-[10px] border-collapse">
                                 <thead>
                                   <tr
                                     className="border-b"
                                     style={{
-                                      backgroundColor: softBg,
-                                      borderBottomColor: softBorder,
-                                      color: primaryColor,
+                                      backgroundColor: groupPalette.softBg,
+                                      borderBottomColor: groupPalette.border,
+                                      color: groupPalette.text,
                                       WebkitPrintColorAdjust: 'exact',
                                       printColorAdjust: 'exact',
                                     }}
@@ -1411,19 +1435,19 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                       <div
                         className="no-break break-inside-avoid rounded-xl border px-3.5 py-2 text-[10px] text-slate-700"
                         style={{
-                          backgroundColor: softBg,
-                          borderColor: softBorder,
+                          backgroundColor: groupPalette.softBg,
+                          borderColor: groupPalette.border,
                           WebkitPrintColorAdjust: 'exact',
                           printColorAdjust: 'exact',
                         }}
                       >
-                        <p className="text-[9.5px] font-black uppercase tracking-wider underline mb-1" style={{ color: primaryColor }}>
+                        <p className="text-[9.5px] font-black uppercase tracking-wider underline mb-1" style={{ color: groupPalette.text }}>
                           TIPS NUTRICIONALES
                         </p>
                         <ul className="space-y-0.5">
                           {lista.tipsNutricionales.map((tip, tIdx) => (
                             <li key={tIdx} className="flex items-start gap-1.5 leading-snug">
-                              <span className="font-black" style={{ color: primaryColor }}>*</span>
+                              <span className="font-black" style={{ color: groupPalette.accent }}>*</span>
                               <span>{tip}</span>
                             </li>
                           ))}
@@ -1436,18 +1460,18 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                       <div
                         className="no-break break-inside-avoid rounded-xl border px-4 py-3 text-[10px] text-slate-800"
                         style={{
-                          backgroundColor: softBg,
-                          borderColor: softBorder,
+                          backgroundColor: groupPalette.softBg,
+                          borderColor: groupPalette.border,
                           borderLeftWidth: '4px',
                           borderLeftStyle: 'solid',
-                          borderLeftColor: primaryColor,
+                          borderLeftColor: groupPalette.accent,
                           WebkitPrintColorAdjust: 'exact',
                           printColorAdjust: 'exact',
                         }}
                       >
                         <p
                           className="text-[9.5px] font-black uppercase tracking-wider mb-1"
-                          style={{ color: primaryColor }}
+                          style={{ color: groupPalette.text }}
                         >
                           Nota clínica para el paciente
                         </p>
@@ -1576,7 +1600,7 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
             </div>
 
             <div
-              className="rounded-xl border p-5 text-[12px] text-slate-800 whitespace-pre-line leading-relaxed font-medium"
+              className="rounded-xl border p-5 text-[12px] text-slate-800 leading-relaxed font-medium [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:mb-1.5 last:[&_p]:mb-0 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline"
               style={{
                 backgroundColor: softBg,
                 borderColor: softBorder,
@@ -1586,9 +1610,8 @@ const DossierIntegralPrint = forwardRef(({ data, datos, config, dietocalculo, pe
                 WebkitPrintColorAdjust: 'exact',
                 printColorAdjust: 'exact',
               }}
-            >
-              {recomendacionesTexto}
-            </div>
+              dangerouslySetInnerHTML={{ __html: recomendacionesSanitizadasHtml }}
+            />
           </section>
         )}
 

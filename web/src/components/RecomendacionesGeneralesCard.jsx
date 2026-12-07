@@ -1,25 +1,98 @@
-import { useState, useEffect } from 'react'
-import { FileText, Save, Loader2, Check, AlertCircle } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import {
+  FileText, Save, Loader2, Check, AlertCircle,
+  Bold, Italic, Underline, List, ListOrdered, Smile, RemoveFormatting
+} from 'lucide-react'
 import {
   fetchDossierAnexosPaciente,
   saveRecomendacionesGenerales,
 } from '../lib/dossierAnexos'
+import {
+  normalizeLegacyPlainTextToHtml,
+  sanitizeRichTextHtml,
+  getRichTextPlainText,
+} from '../lib/richTextSanitizer'
+
+const NUTRI_EMOJIS = [
+  '💧', '🥗', '🍎', '🥑', '🥦',
+  '🍗', '🥚', '🌾', '⏰', '✅',
+  '⚠️', '❌', '💡', '📌', '🏃‍♀️',
+  '😴', '💚', '⭐', '🔥', '🥤',
+]
 
 /**
  * Tarjeta reutilizable para redactar y guardar las Recomendaciones Generales
- * del paciente (almacenadas en public.dossier_anexos_paciente).
- * Sincronizada entre DietocalculoSMAE.jsx y HistorialEvolucion.jsx.
+ * del paciente (almacenadas en public.dossier_anexos_paciente) con editor visual enriquecido.
  */
-export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = null, rows = 10, onSaved = null }) {
-  const [texto, setTexto] = useState('')
+export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = null, onSaved = null }) {
+  const [htmlContent, setHtmlContent] = useState('')
+  const [plainLength, setPlainLength] = useState(0)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savedOk, setSavedOk] = useState(false)
   const [error, setError] = useState(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [activeFormats, setActiveFormats] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+    unorderedList: false,
+    orderedList: false,
+  })
+
+  const editorRef = useRef(null)
+  const emojiPopoverRef = useRef(null)
+  const savedRangeRef = useRef(null)
+  const latestHtmlRef = useRef('')
+
+  const setEditorHtmlDirect = useCallback((html) => {
+    const normalized = normalizeLegacyPlainTextToHtml(html || '')
+    latestHtmlRef.current = normalized
+    setHtmlContent(normalized)
+    setPlainLength(getRichTextPlainText(normalized).length)
+    if (editorRef.current) {
+      editorRef.current.innerHTML = normalized
+    }
+  }, [])
+
+  const updateToolbarState = useCallback(() => {
+    try {
+      setActiveFormats({
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+        unorderedList: document.queryCommandState('insertUnorderedList'),
+        orderedList: document.queryCommandState('insertOrderedList'),
+      })
+    } catch {
+      // ignore in environments without command state
+    }
+  }, [])
+
+  const saveSelectionRange = useCallback(() => {
+    const sel = window.getSelection()
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return
+    const range = sel.getRangeAt(0)
+    if (editorRef.current.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange()
+    }
+    updateToolbarState()
+  }, [updateToolbarState])
+
+  const syncFromEditorDom = useCallback(() => {
+    if (!editorRef.current) return
+    const rawHtml = editorRef.current.innerHTML
+    const plain = getRichTextPlainText(rawHtml)
+    latestHtmlRef.current = plain.length > 0 ? rawHtml : ''
+    setHtmlContent(latestHtmlRef.current)
+    setPlainLength(plain.length)
+    if (savedOk) setSavedOk(false)
+    saveSelectionRange()
+  }, [savedOk, saveSelectionRange])
 
   useEffect(() => {
     if (!pacienteId) {
-      setTexto('')
+      setEditorHtmlDirect('')
       setError(null)
       setSavedOk(false)
       return
@@ -28,11 +101,12 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
     setLoading(true)
     setError(null)
     setSavedOk(false)
+    savedRangeRef.current = null
 
     fetchDossierAnexosPaciente(pacienteId)
       .then((anexos) => {
         if (cancelled) return
-        setTexto(anexos.recomendaciones_generales || '')
+        setEditorHtmlDirect(anexos.recomendaciones_generales || '')
       })
       .catch((err) => {
         if (cancelled) return
@@ -44,17 +118,126 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
       })
 
     return () => { cancelled = true }
-  }, [pacienteId])
+  }, [pacienteId, setEditorHtmlDirect])
+
+  // Reaplicar HTML cuando termine de cargar y se monte editorRef
+  useEffect(() => {
+    if (!loading && editorRef.current && editorRef.current.innerHTML !== latestHtmlRef.current) {
+      editorRef.current.innerHTML = latestHtmlRef.current
+    }
+  }, [loading])
+
+  // Cerrar popover de emojis al hacer clic fuera
+  useEffect(() => {
+    if (!emojiOpen) return
+    const handleOutside = (e) => {
+      if (emojiPopoverRef.current && !emojiPopoverRef.current.contains(e.target)) {
+        setEmojiOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [emojiOpen])
 
   if (!pacienteId) return null
+
+  const focusAndRestoreRange = () => {
+    if (!editorRef.current) return
+    editorRef.current.focus()
+    const sel = window.getSelection()
+    if (!sel) return
+    if (savedRangeRef.current && editorRef.current.contains(savedRangeRef.current.commonAncestorContainer)) {
+      sel.removeAllRanges()
+      sel.addRange(savedRangeRef.current)
+    } else if (sel.rangeCount === 0 || !editorRef.current.contains(sel.anchorNode)) {
+      const range = document.createRange()
+      range.selectNodeContents(editorRef.current)
+      range.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  }
+
+  const execFormat = (command) => {
+    focusAndRestoreRange()
+    try {
+      document.execCommand(command, false, null)
+    } catch (err) {
+      console.warn('Error ejecutando comando de edición:', command, err)
+    }
+    syncFromEditorDom()
+  }
+
+  const handleClearFormatting = () => {
+    focusAndRestoreRange()
+    try {
+      document.execCommand('removeFormat', false, null)
+      if (document.queryCommandState('insertUnorderedList')) {
+        document.execCommand('insertUnorderedList', false, null)
+      }
+      if (document.queryCommandState('insertOrderedList')) {
+        document.execCommand('insertOrderedList', false, null)
+      }
+    } catch (err) {
+      console.warn('No se pudo limpiar el formato:', err)
+    }
+    syncFromEditorDom()
+  }
+
+  const handleInsertEmoji = (emoji) => {
+    focusAndRestoreRange()
+    let inserted = false
+    try {
+      inserted = document.execCommand('insertText', false, emoji)
+    } catch {
+      inserted = false
+    }
+
+    if (!inserted && editorRef.current) {
+      const sel = window.getSelection()
+      if (sel && sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0)
+        range.deleteContents()
+        const textNode = document.createTextNode(emoji)
+        range.insertNode(textNode)
+        range.setStartAfter(textNode)
+        range.collapse(true)
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+    }
+
+    setEmojiOpen(false)
+    syncFromEditorDom()
+  }
+
+  const handlePaste = (e) => {
+    const pastedHtml = e.clipboardData?.getData('text/html')
+    const pastedText = e.clipboardData?.getData('text/plain')
+    if (!pastedHtml && !pastedText) return
+
+    e.preventDefault()
+    const cleanHtml = pastedHtml
+      ? sanitizeRichTextHtml(pastedHtml)
+      : normalizeLegacyPlainTextToHtml(pastedText)
+
+    try {
+      document.execCommand('insertHTML', false, cleanHtml)
+    } catch {
+      document.execCommand('insertText', false, pastedText || '')
+    }
+    syncFromEditorDom()
+  }
 
   const handleGuardar = async () => {
     setSaving(true)
     setError(null)
     setSavedOk(false)
     try {
-      const saved = await saveRecomendacionesGenerales(pacienteId, tenantId, texto)
-      setTexto(saved.recomendaciones_generales || '')
+      const rawCurrent = editorRef.current ? editorRef.current.innerHTML : htmlContent
+      const sanitizedToSave = sanitizeRichTextHtml(rawCurrent)
+      const saved = await saveRecomendacionesGenerales(pacienteId, tenantId, sanitizedToSave)
+      setEditorHtmlDirect(saved.recomendaciones_generales || sanitizedToSave)
       onSaved?.(saved)
       setSavedOk(true)
       setTimeout(() => setSavedOk(false), 3500)
@@ -65,6 +248,15 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
       setSaving(false)
     }
   }
+
+  const toolbarButtons = [
+    { id: 'bold', icon: Bold, label: 'Negrita', active: activeFormats.bold, onClick: () => execFormat('bold') },
+    { id: 'italic', icon: Italic, label: 'Cursiva', active: activeFormats.italic, onClick: () => execFormat('italic') },
+    { id: 'underline', icon: Underline, label: 'Subrayado', active: activeFormats.underline, onClick: () => execFormat('underline') },
+    { type: 'divider', id: 'div-1' },
+    { id: 'ul', icon: List, label: 'Lista con viñetas', active: activeFormats.unorderedList, onClick: () => execFormat('insertUnorderedList') },
+    { id: 'ol', icon: ListOrdered, label: 'Lista numerada', active: activeFormats.orderedList, onClick: () => execFormat('insertOrderedList') },
+  ]
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -92,21 +284,128 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
 
       <div className="p-5 space-y-3">
         {loading ? (
-          <div className="flex items-center gap-2 text-xs text-slate-500 py-6 justify-center">
+          <div className="flex items-center gap-2 text-xs text-slate-500 py-10 justify-center">
             <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
             Cargando recomendaciones guardadas…
           </div>
         ) : (
-          <textarea
-            value={texto}
-            onChange={(e) => {
-              setTexto(e.target.value)
-              if (savedOk) setSavedOk(false)
-            }}
-            rows={rows}
-            placeholder="Escribe aquí pautas de hidratación, descanso, horarios, actividad física, suplementación o indicaciones clínicas generales para cerrar el Dossier del paciente…"
-            className="w-full px-4 py-3 text-sm text-slate-800 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all resize-y leading-relaxed"
-          />
+          <div className="border border-slate-200 rounded-xl overflow-visible bg-white focus-within:ring-2 focus-within:ring-teal-500/20 focus-within:border-teal-500 transition-all">
+            {/* Barra de herramientas superior */}
+            <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 rounded-t-xl flex flex-wrap items-center gap-1">
+              {toolbarButtons.map((btn) => {
+                if (btn.type === 'divider') {
+                  return <div key={btn.id} className="w-px h-5 bg-slate-200 mx-1" />
+                }
+                const Icon = btn.icon
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    title={btn.label}
+                    aria-label={btn.label}
+                    aria-pressed={btn.active}
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      btn.onClick()
+                    }}
+                    className={`p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                      btn.active
+                        ? 'bg-teal-100 text-teal-800 shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                )
+              })}
+
+              <div className="w-px h-5 bg-slate-200 mx-1" />
+
+              {/* Selector rápido de Emojis */}
+              <div ref={emojiPopoverRef} className="relative">
+                <button
+                  type="button"
+                  title="Insertar emoji"
+                  aria-label="Insertar emoji"
+                  aria-expanded={emojiOpen}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    saveSelectionRange()
+                    setEmojiOpen(v => !v)
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    emojiOpen
+                      ? 'bg-teal-100 text-teal-800'
+                      : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                  }`}
+                >
+                  <Smile className="w-4 h-4" />
+                  <span className="hidden sm:inline">Emojis</span>
+                </button>
+
+                {emojiOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 z-30 w-64 p-2.5 bg-white border border-slate-200 rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-1.5">
+                      Nutrición y Hábitos
+                    </p>
+                    <div className="grid grid-cols-5 gap-1">
+                      {NUTRI_EMOJIS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            handleInsertEmoji(emoji)
+                          }}
+                          className="h-9 rounded-lg hover:bg-teal-50 flex items-center justify-center text-lg transition-transform hover:scale-110 cursor-pointer"
+                          title={`Insertar ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Limpiar formato */}
+              <button
+                type="button"
+                title="Limpiar formato"
+                aria-label="Limpiar formato"
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  handleClearFormatting()
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 transition-colors cursor-pointer ml-auto"
+              >
+                <RemoveFormatting className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Área editable visual */}
+            <div className="relative">
+              {plainLength === 0 && (
+                <div className="pointer-events-none absolute inset-x-4 top-3.5 text-sm text-slate-400 leading-relaxed select-none">
+                  Escribe aquí pautas de hidratación, descanso, horarios, actividad física, suplementación o indicaciones clínicas generales para cerrar el Dossier del paciente…
+                </div>
+              )}
+              <div
+                ref={editorRef}
+                contentEditable
+                suppressContentEditableWarning
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Recomendaciones Generales para el Paciente"
+                onInput={syncFromEditorDom}
+                onBlur={saveSelectionRange}
+                onKeyUp={saveSelectionRange}
+                onMouseUp={saveSelectionRange}
+                onPaste={handlePaste}
+                className="min-h-[260px] max-h-[540px] overflow-y-auto px-4 py-3.5 text-sm text-slate-800 leading-relaxed focus:outline-none [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline"
+              />
+            </div>
+          </div>
         )}
 
         {error && (
@@ -118,8 +417,8 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <span className="text-[11px] text-slate-400">
-            {texto.trim().length > 0
-              ? `${texto.trim().length} caracteres redactados · Disponible en Exportar Dossier`
+            {plainLength > 0
+              ? `${plainLength} caracteres redactados · Disponible en Exportar Dossier`
               : 'Deja vacío si no deseas incluir esta hoja al final del Dossier'}
           </span>
           <button

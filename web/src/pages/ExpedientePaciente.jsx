@@ -856,7 +856,6 @@ export default function ExpedientePaciente() {
             <RecomendacionesGeneralesCard
               pacienteId={id}
               tenantId={paciente?.tenant_id}
-              rows={12}
               onSaved={(saved) => setDossierAnexos(saved)}
             />
           </div>
