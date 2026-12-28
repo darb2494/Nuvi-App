@@ -10,8 +10,10 @@ import {
   AlertCircle,
   CalendarDays,
   CalendarCheck2,
-  RefreshCw
+  RefreshCw,
+  MessageCircle
 } from 'lucide-react'
+import { buildAppointmentReminderUrl } from '../lib/whatsappReminderHelper'
 
 export default function CitasPaciente({ pacienteId, tenantId }) {
   const [citas, setCitas] = useState([])
@@ -19,6 +21,8 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
   const [fetchError, setFetchError] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [pacienteInfo, setPacienteInfo] = useState({ nombre: '', phone: '' })
+  const [clinicaNombre, setClinicaNombre] = useState('')
 
   const [formCita, setFormCita] = useState({
     fecha: new Date().toISOString().split('T')[0],
@@ -53,7 +57,33 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
   useEffect(() => {
     if (pacienteId) {
       fetchCitas()
+      supabase
+        .from('profiles')
+        .select('first_name, last_name, phone')
+        .eq('id', pacienteId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) {
+            setPacienteInfo({
+              nombre: `${data.first_name || ''} ${data.last_name || ''}`.trim(),
+              phone: data.phone || '',
+            })
+          }
+        })
+        .catch(() => {})
     }
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return
+      supabase
+        .from('perfiles_profesionales')
+        .select('clinica_nombre')
+        .eq('id', user.id)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data?.clinica_nombre) setClinicaNombre(data.clinica_nombre)
+        })
+        .catch(() => {})
+    }).catch(() => {})
   }, [pacienteId, fetchCitas])
 
   const handleGuardarCita = async (e) => {
@@ -221,6 +251,24 @@ export default function CitasPaciente({ pacienteId, tenantId }) {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {cita.estado !== 'Cancelada' && cita.estado !== 'Completada' && (
+                      <a
+                        href={buildAppointmentReminderUrl({
+                          phone: pacienteInfo.phone,
+                          nombrePaciente: pacienteInfo.nombre,
+                          fechaISO: cita.fecha,
+                          hora: cita.hora,
+                          clinicaNombre,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors"
+                        title="Enviar recordatorio por WhatsApp"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Recordar
+                      </a>
+                    )}
                     {isFuture && (
                       <button 
                         onClick={() => handleCancelarCita(cita.id)}

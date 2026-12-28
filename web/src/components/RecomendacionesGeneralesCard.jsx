@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   FileText, Save, Loader2, Check, AlertCircle,
-  Bold, Italic, Underline, List, ListOrdered, Smile, RemoveFormatting
+  Bold, Italic, Underline, List, ListOrdered, Smile, RemoveFormatting,
+  LayoutTemplate, BookmarkPlus
 } from 'lucide-react'
+import ModalPlantillasRecomendaciones from './plantillas/ModalPlantillasRecomendaciones'
 import {
   fetchDossierAnexosPaciente,
   saveRecomendacionesGenerales,
@@ -32,6 +34,7 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
   const [savedOk, setSavedOk] = useState(false)
   const [error, setError] = useState(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [plantillasModal, setPlantillasModal] = useState({ open: false, mode: 'cargar' })
   const [activeFormats, setActiveFormats] = useState({
     bold: false,
     italic: false,
@@ -274,12 +277,32 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
             </p>
           </div>
         </div>
-        {savedOk && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full self-start sm:self-auto">
-            <Check className="w-3.5 h-3.5" />
-            Recomendaciones guardadas para el Dossier
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {savedOk && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              <Check className="w-3.5 h-3.5" />
+              Recomendaciones guardadas para el Dossier
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={!tenantId || loading}
+            onClick={() => setPlantillasModal({ open: true, mode: 'cargar' })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <LayoutTemplate className="w-3.5 h-3.5 text-teal-600" />
+            Cargar plantilla
+          </button>
+          <button
+            type="button"
+            disabled={!tenantId || loading || plainLength === 0}
+            onClick={() => setPlantillasModal({ open: true, mode: 'guardar' })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5 text-indigo-600" />
+            Guardar como plantilla
+          </button>
+        </div>
       </div>
 
       <div className="p-5 space-y-3">
@@ -432,6 +455,22 @@ export default function RecomendacionesGeneralesCard({ pacienteId, tenantId = nu
           </button>
         </div>
       </div>
+
+      <ModalPlantillasRecomendaciones
+        isOpen={plantillasModal.open}
+        mode={plantillasModal.mode}
+        onClose={() => setPlantillasModal((prev) => ({ ...prev, open: false }))}
+        tenantId={tenantId}
+        contenidoActualHtml={editorRef.current ? editorRef.current.innerHTML : htmlContent}
+        onApplyTemplate={(templateHtml, strategy) => {
+          const currentHtml = editorRef.current ? editorRef.current.innerHTML : htmlContent
+          const nextHtml = strategy === 'append' && getRichTextPlainText(currentHtml).length > 0
+            ? `${currentHtml}<br><br>${templateHtml}`
+            : templateHtml
+          setEditorHtmlDirect(nextHtml)
+          if (savedOk) setSavedOk(false)
+        }}
+      />
     </div>
   )
 }

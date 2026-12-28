@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   Utensils, Search, X, Plus, Trash2, Flame, Beef, Droplets, Wheat, Sprout,
-  Coffee, Sun, UtensilsCrossed, Apple, Moon, ChevronDown, ChevronUp, Save, Bookmark, Calculator, Activity, Check, Settings2, ShoppingCart, MoreVertical, Copy, Edit2, ArrowLeftRight
+  Coffee, Sun, UtensilsCrossed, Apple, Moon, ChevronDown, ChevronUp, Save, Bookmark, Calculator, Activity, Check, Settings2, ShoppingCart, MoreVertical, Copy, Edit2, ArrowLeftRight, LayoutTemplate
 } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import ModalListaCompras from '../components/ModalListaCompras'
 import ModalPersonalizarIntercambios from '../components/ModalPersonalizarIntercambios'
+import ModalPlantillasPlan from '../components/plantillas/ModalPlantillasPlan'
 import { esMasculino } from '../lib/genero'
 
 // ── Configuración de comidas (Maestro) ──────────────────────────────────────────
@@ -1429,6 +1430,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
   const [recetaModal, setRecetaModal] = useState({ open: false, mealKey: null, items: [], totals: {} })
   const [comprasModalOpen, setComprasModalOpen] = useState(false)
   const [intercambiosModalOpen, setIntercambiosModalOpen] = useState(false)
+  const [plantillasModalOpen, setPlantillasModalOpen] = useState(false)
   const [openDropdownId, setOpenDropdownId] = useState(null)
   const [toastMsg, setToastMsg]   = useState(null)
   const [toastType, setToastType] = useState('success') // 'success' | 'error'
@@ -1773,6 +1775,16 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
           )}
           <button
             type="button"
+            onClick={() => setPlantillasModalOpen(true)}
+            disabled={!tenantId}
+            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Cargar o guardar plantillas reutilizables de planes"
+          >
+            <LayoutTemplate className="w-4 h-4 text-teal-600" />
+            <span className="hidden sm:inline">Plantillas</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setIntercambiosModalOpen(true)}
             disabled={!pacienteId}
             className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1939,6 +1951,50 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
         pacienteNombre={pacienteNombre || pacienteData?.nombre || ''}
         onSaved={() => {
           showToast('Lista de Intercambios personalizada guardada para este paciente.', 'success')
+        }}
+      />
+
+      <ModalPlantillasPlan
+        isOpen={plantillasModalOpen}
+        onClose={() => setPlantillasModalOpen(false)}
+        tenantId={tenantId}
+        menusActuales={menus}
+        bloquesActivosActuales={activeBlocks}
+        macrosConfigActual={calculatorParamsRef.current?.macrosConfig || null}
+        kcalReferenciaActual={macroTargets?.calorias || 0}
+        totalItemsActual={totalItems}
+        onLoadTemplate={(plantilla) => {
+          const rawMenus = Array.isArray(plantilla?.menus) ? plantilla.menus : []
+          if (rawMenus.length === 0) return
+          const clonedMenus = rawMenus.map((m, idx) => {
+            const mealsCopy = { ...EMPTY_MEALS }
+            const srcMeals = (m?.meals && typeof m.meals === 'object') ? m.meals : {}
+            Object.entries(srcMeals).forEach(([k, entries]) => {
+              if (!Array.isArray(entries)) return
+              mealsCopy[k] = entries.map((entry) => {
+                const clonedEntry = JSON.parse(JSON.stringify(entry))
+                clonedEntry.rowId = crypto.randomUUID()
+                if (Array.isArray(clonedEntry.ingredientes)) {
+                  clonedEntry.ingredientes = clonedEntry.ingredientes.map((ing) => ({
+                    ...ing,
+                    rowId: crypto.randomUUID(),
+                  }))
+                }
+                return clonedEntry
+              })
+            })
+            return {
+              id: crypto.randomUUID(),
+              nombre: m?.nombre || `Menú ${idx + 1}`,
+              meals: mealsCopy,
+            }
+          })
+          setMenus(clonedMenus)
+          setActiveMenuId(clonedMenus[0].id)
+          if (Array.isArray(plantilla?.bloques_activos) && plantilla.bloques_activos.length > 0) {
+            setActiveBlocks([...plantilla.bloques_activos])
+          }
+          showToast(`Plantilla "${plantilla.nombre}" cargada. Se conservaron los datos biométricos del paciente.`, 'success')
         }}
       />
     </div>

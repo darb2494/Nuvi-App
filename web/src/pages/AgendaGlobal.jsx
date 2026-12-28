@@ -14,8 +14,10 @@ import {
   Plus,
   X,
   Trash2,
-  RefreshCw
+  RefreshCw,
+  MessageCircle
 } from 'lucide-react'
+import { buildAppointmentReminderUrl } from '../lib/whatsappReminderHelper'
 
 export default function AgendaGlobal({ session }) {
   const [citas, setCitas] = useState([])
@@ -23,6 +25,7 @@ export default function AgendaGlobal({ session }) {
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [updating, setUpdating] = useState(null)
   const [agendaError, setAgendaError] = useState(null)
+  const [clinicaNombre, setClinicaNombre] = useState('')
   
   // ── Modal de Cita ──────────────────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -161,6 +164,20 @@ export default function AgendaGlobal({ session }) {
   useEffect(() => {
     fetchCitas(selectedDate)
   }, [selectedDate, fetchCitas])
+
+  useEffect(() => {
+    const uid = session?.user?.id
+    if (!uid) return
+    supabase
+      .from('perfiles_profesionales')
+      .select('clinica_nombre')
+      .eq('id', uid)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.clinica_nombre) setClinicaNombre(data.clinica_nombre)
+      })
+      .catch(() => {})
+  }, [session?.user?.id])
 
   const handleEstadoChange = async (citaId, nuevoEstado) => {
     setUpdating(citaId)
@@ -370,6 +387,24 @@ export default function AgendaGlobal({ session }) {
                       </div>
                     </div>
 
+                    {cita.estado !== 'Cancelada' && cita.estado !== 'Completada' && (
+                      <a
+                        href={buildAppointmentReminderUrl({
+                          phone: paciente?.phone || cita.telefono_contacto,
+                          nombrePaciente: nombreDisplay,
+                          fechaISO: cita.fecha,
+                          hora: cita.hora,
+                          clinicaNombre,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-center bg-emerald-50 border border-emerald-200 text-emerald-700 p-2 rounded-lg hover:bg-emerald-100 transition-colors shadow-sm"
+                        title="Enviar recordatorio por WhatsApp"
+                        aria-label="Enviar recordatorio por WhatsApp"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </a>
+                    )}
                     {paciente && (
                       <Link 
                         to={`/pacientes/${cita.paciente_id}`}
