@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { 
-  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2, FileText, Smartphone
+  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, CheckCircle2, AlertCircle, Loader2, FileText, Smartphone
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
@@ -20,6 +20,7 @@ import AnamnesisForm from '../components/AnamnesisForm'
 import DietocalculoSMAE from '../components/dietocalculo/DietocalculoSMAE'
 import RecomendacionesGeneralesCard from '../components/RecomendacionesGeneralesCard'
 import ModalPortalPaciente from '../components/ModalPortalPaciente'
+import AdherenciaPaciente from '../components/AdherenciaPaciente'
 import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 import { EMPTY_DOSSIER_ANEXOS, fetchDossierAnexosPaciente } from '../lib/dossierAnexos'
@@ -445,6 +446,7 @@ export default function ExpedientePaciente() {
     { id: 'dietocalculo_smae', label: 'Dietocálculo SMAE', badge: 'Beta' },
     { id: 'recomendaciones', label: 'Recomendaciones', icon: FileText },
     { id: 'evolucion',  label: 'Evolución'         },
+    { id: 'adherencia', label: 'Adherencia', icon: CheckCircle2 },
     { id: 'historial',  label: 'Historial Planes'  },
   ]
 
@@ -875,6 +877,18 @@ export default function ExpedientePaciente() {
             ================================================================ */}
         {activeTab === 'evolucion' && (
           <HistorialEvolucion pacienteId={id} tenantId={paciente?.tenant_id} />
+        )}
+
+        {/* ================================================================
+            PESTAÑA: ADHERENCIA (PORTAL DEL PACIENTE)
+            ================================================================ */}
+        {activeTab === 'adherencia' && (
+          <AdherenciaPaciente
+            pacienteId={id}
+            pacienteData={pacienteData}
+            tenantId={paciente?.tenant_id}
+            onOpenPortal={() => setShowPortalModal(true)}
+          />
         )}
 
 
