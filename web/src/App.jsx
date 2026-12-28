@@ -225,8 +225,26 @@ function AppConSesion() {
   // Cargando estado general inicial
   if (appLoading) return <LoadingScreen />
 
-  // Sin sesión → pantalla de Auth
-  if (!session) return <Auth />
+  // Sin sesión → en PWA instalada de paciente, redirige directo a /p/:token
+  if (!session) {
+    try {
+      const isStandalone = typeof window !== 'undefined' && (
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true
+      )
+      const isRoot = typeof window !== 'undefined' && window.location.pathname === '/'
+      const savedToken = isStandalone && isRoot
+        ? localStorage.getItem('nuvi_patient_portal_token')
+        : null
+      if (savedToken && savedToken.trim().length > 0) {
+        window.location.replace(`/p/${encodeURIComponent(savedToken.trim())}`)
+        return <LoadingScreen message="Abriendo tu portal..." />
+      }
+    } catch {
+      // Continuar al login normal si localStorage no está disponible
+    }
+    return <Auth />
+  }
 
   // Con sesión pero aún cargando el estado del tenant
   if (tenantInfo === undefined) return <LoadingScreen message="Verificando tu cuenta..." />
