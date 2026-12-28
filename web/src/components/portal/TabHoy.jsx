@@ -80,6 +80,7 @@ export default function TabHoy({ data, token, pin = null }) {
   const [fotosComidas, setFotosComidas] = useState([])
   const [feedbackProfesional, setFeedbackProfesional] = useState(null)
   const [feedbackNoLeidos, setFeedbackNoLeidos] = useState([])
+  const [markingFeedback, setMarkingFeedback] = useState(false)
   const [zoomFotoUrl, setZoomFotoUrl] = useState(null)
   const [uploadingFoto, setUploadingFoto] = useState(null)
   const [checkinOpen, setCheckinOpen] = useState(false)
@@ -110,64 +111,83 @@ export default function TabHoy({ data, token, pin = null }) {
     [data.intercambios]
   )
 
-  // Cargar diario al montar o cambiar fecha
-  useEffect(() => {
-    let cancelled = false
-    clearTimeout(saveTimerRef.current)
-    dirtyRef.current = false
-    setLoadingDay(true)
-    setLoadError(null)
-    setSaveState('idle')
-
-    supabase
-      .rpc('fn_obtener_diario_paciente', {
+  // Cargar diario (también reutilizable al volver a la app en segundo plano)
+  const cargarDiario = useCallback(async (targetFecha, silent = false) => {
+    if (!silent) {
+      setLoadingDay(true)
+      setLoadError(null)
+      setSaveState('idle')
+    }
+    try {
+      const { data: res, error } = await supabase.rpc('fn_obtener_diario_paciente', {
         p_token: token,
-        p_fecha: fecha,
+        p_fecha: targetFecha,
         p_pin: pin || null,
       })
-      .then(({ data: res, error }) => {
-        if (cancelled) return
-        if (error) throw error
-        if (res?.error) {
-          setLoadError('No se pudo cargar tu registro de este día.')
-          return
-        }
+      if (error) throw error
+      if (res?.error) {
+        if (!silent) setLoadError('No se pudo cargar tu registro de este día.')
+        return
+      }
+      if (!silent) {
         setComidas(Array.isArray(res?.comidas) ? res.comidas : [])
         setAguaMl(Math.max(0, Number(res?.agua_ml) || 0))
         setCheckin({ ...EMPTY_CHECKIN, ...(res?.checkin && typeof res.checkin === 'object' ? res.checkin : {}) })
         setFotosComidas(Array.isArray(res?.fotos_comidas) ? res.fotos_comidas : [])
-        const fb = (res?.feedback_profesional && typeof res.feedback_profesional === 'object')
-          ? res.feedback_profesional
-          : null
-        setFeedbackProfesional(fb)
-        setFeedbackNoLeidos(Array.isArray(res?.feedback_no_leidos) ? res.feedback_no_leidos : [])
+      }
+      const fb = (res?.feedback_profesional && typeof res.feedback_profesional === 'object')
+        ? res.feedback_profesional
+        : null
+      setFeedbackProfesional(fb)
+      setFeedbackNoLeidos(Array.isArray(res?.feedback_no_leidos) ? res.feedback_no_leidos : [])
+    } catch (err) {
+      console.error('Error cargando diario:', err)
+      if (!silent) setLoadError('No pudimos cargar tu diario. Revisa tu conexión.')
+    } finally {
+      if (!silent) setLoadingDay(false)
+    }
+  }, [token, pin])
 
-        // Si el día cargado tiene feedback sin leer, marcarlo como visto automáticamente
-        if (fb && fb.visto_paciente === false) {
-          supabase.rpc('fn_marcar_feedback_visto', {
-            p_token: token,
-            p_fecha: fecha,
-            p_pin: pin || null,
-          }).then(() => {
-            setFeedbackProfesional((curr) => (curr ? { ...curr, visto_paciente: true } : curr))
-            setFeedbackNoLeidos((prev) => prev.filter((item) => item.fecha !== fecha))
-          }).catch(() => {})
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return
-        console.error('Error cargando diario:', err)
-        setLoadError('No pudimos cargar tu diario. Revisa tu conexión.')
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingDay(false)
-      })
-
+  // Cargar diario al montar o cambiar fecha
+  useEffect(() => {
+    clearTimeout(saveTimerRef.current)
+    dirtyRef.current = false
+    cargarDiario(fecha, false)
     return () => {
-      cancelled = true
       clearTimeout(saveTimerRef.current)
     }
-  }, [token, pin, fecha])
+  }, [fecha, cargarDiario])
+
+  // Refresco silencioso cuando el paciente vuelve a abrir la PWA desde segundo plano
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        cargarDiario(fechaRef.current, true)
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [cargarDiario])
+
+  const handleMarcarFeedbackVisto = async (targetFecha) => {
+    if (!targetFecha) return
+    setMarkingFeedback(true)
+    try {
+      await supabase.rpc('fn_marcar_feedback_visto', {
+        p_token: token,
+        p_fecha: targetFecha,
+        p_pin: pin || null,
+      })
+      setFeedbackNoLeidos((prev) => prev.filter((item) => item.fecha !== targetFecha))
+      if (targetFecha === fechaRef.current) {
+        setFeedbackProfesional((curr) => (curr ? { ...curr, visto_paciente: true } : curr))
+      }
+    } catch (err) {
+      console.error('Error marcando feedback como visto:', err)
+    } finally {
+      setMarkingFeedback(false)
+    }
+  }
 
   // Auto-save con debounce (solo cuando el paciente edita algo)
   const persistNow = useCallback(async (nextComidas, nextAgua, nextCheckin, nextFotos, targetFecha) => {
@@ -387,37 +407,51 @@ export default function TabHoy({ data, token, pin = null }) {
         </div>
       )}
 
-      {/* Banner de feedback no leído de la nutricionista */}
-      {feedbackNoLeidos.length > 0 && feedbackNoLeidos[0].fecha !== fecha && (
+      {/* Banner de feedback no leído (visible siempre que haya pendientes, incluso hoy o solo reacción) */}
+      {feedbackNoLeidos.length > 0 && (
         <div className="bg-teal-50 border border-teal-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
-            <p className="text-xs font-bold text-teal-900 leading-snug">
-              💬 Tu nutricionista dejó un comentario sobre tu registro del {formatDateLabelEs(feedbackNoLeidos[0].fecha)}
-            </p>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-teal-900 leading-snug">
+                {feedbackNoLeidos[0].reaccion ? `${feedbackNoLeidos[0].reaccion} ` : '💬 '}
+                Tu nutricionista reaccionó o comentó tu registro del {formatDateLabelEs(feedbackNoLeidos[0].fecha)}
+              </p>
+              {feedbackNoLeidos[0].mensaje && (
+                <p className="text-[11px] text-teal-700 truncate mt-0.5">{feedbackNoLeidos[0].mensaje}</p>
+              )}
+            </div>
           </div>
           <button
             type="button"
-            onClick={() => setFecha(feedbackNoLeidos[0].fecha)}
-            className="shrink-0 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-xs font-bold cursor-pointer"
+            disabled={markingFeedback}
+            onClick={() => {
+              const target = feedbackNoLeidos[0].fecha
+              if (target !== fecha) {
+                setFecha(target)
+              } else {
+                handleMarcarFeedbackVisto(target)
+              }
+            }}
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
           >
-            Ver
+            {feedbackNoLeidos[0].fecha !== fecha ? 'Ver' : 'Entendido'}
           </button>
         </div>
       )}
 
       {/* Tarjeta de feedback de la nutricionista para el día seleccionado */}
       {feedbackProfesional && (feedbackProfesional.reaccion || feedbackProfesional.mensaje) && (
-        <div className="bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl p-4 space-y-2 shadow-2xs">
-          <div className="flex items-center gap-2.5">
+        <div className="bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl p-4 space-y-2.5 shadow-2xs">
+          <div className="flex items-center gap-3">
             {data?.profesional?.avatar_url ? (
               <img
                 src={data.profesional.avatar_url}
                 alt={data.profesional.nombre_completo || 'Nutricionista'}
-                className="w-8 h-8 rounded-full object-cover border border-teal-200 shrink-0"
+                className="w-9 h-9 rounded-full object-cover border border-teal-200 shrink-0"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-teal-600 text-white text-xs font-black flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-teal-600 text-white text-xs font-black flex items-center justify-center shrink-0">
                 {(data?.profesional?.nombre_completo || 'N').charAt(0).toUpperCase()}
               </div>
             )}
@@ -428,13 +462,27 @@ export default function TabHoy({ data, token, pin = null }) {
               <p className="text-[10px] font-semibold text-teal-700">Comentario sobre este día</p>
             </div>
             {feedbackProfesional.reaccion && (
-              <span className="text-xl shrink-0">{feedbackProfesional.reaccion}</span>
+              <span className="text-3xl leading-none shrink-0" role="img" aria-label="Reacción">
+                {feedbackProfesional.reaccion}
+              </span>
             )}
           </div>
           {feedbackProfesional.mensaje && (
             <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
               {feedbackProfesional.mensaje}
             </p>
+          )}
+          {feedbackProfesional.visto_paciente === false && (
+            <div className="pt-1 flex justify-end">
+              <button
+                type="button"
+                disabled={markingFeedback}
+                onClick={() => handleMarcarFeedbackVisto(fecha)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" /> Entendido
+              </button>
+            </div>
           )}
         </div>
       )}

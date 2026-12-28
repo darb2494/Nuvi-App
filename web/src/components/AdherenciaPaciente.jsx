@@ -340,15 +340,20 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, pacienteN
         updated_at: new Date().toISOString(),
         visto_paciente: false,
       }
-      const { error: updErr } = await supabase
+      const { data: updatedRow, error: updErr } = await supabase
         .from('portal_diario_paciente')
         .update({ feedback_profesional: payload })
         .eq('id', dia.id)
         .eq('tenant_id', tenantId)
+        .select('id, feedback_profesional')
+        .maybeSingle()
       if (updErr) throw updErr
+      if (!updatedRow) {
+        throw new Error('No se pudo actualizar el registro (verifica permisos RLS de UPDATE en portal_diario_paciente).')
+      }
 
       setRegistros((prev) =>
-        prev.map((r) => (r.id === dia.id ? { ...r, feedback_profesional: payload } : r))
+        prev.map((r) => (r.id === dia.id ? { ...r, feedback_profesional: updatedRow.feedback_profesional || payload } : r))
       )
       setFeedbackSavedId(dia.id)
       setTimeout(() => setFeedbackSavedId((curr) => (curr === dia.id ? null : curr)), 2500)

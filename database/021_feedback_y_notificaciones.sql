@@ -1,10 +1,11 @@
 -- =============================================================================
--- MIGRACIÓN 021 — Feedback Bidireccional y Notificaciones In-App
---   1. Columna feedback_profesional en public.portal_diario_paciente
+-- MIGRACIÓN 021 — Feedback Bidireccional y Notificaciones In-App (Actualizada)
+--   1. Columna feedback_profesional JSONB NULL en public.portal_diario_paciente
 --   2. Política RLS UPDATE multi-tenant para profesionales autenticados
 --   3. RPCs SECURITY DEFINER (sin abrir RLS al rol anon):
---      - fn_obtener_diario_paciente (ahora incluye feedback_profesional y feedback_no_leidos)
+--      - fn_obtener_diario_paciente (devuelve feedback_profesional y feedback_no_leidos 14 días)
 --      - fn_marcar_feedback_visto(p_token, p_fecha, p_pin)
+--   4. NOTIFY pgrst, 'reload schema'
 -- Script 100% idempotente para ejecutar en el SQL Editor de Supabase.
 -- =============================================================================
 
@@ -24,7 +25,7 @@ CREATE POLICY "portal_diario_update_policy" ON public.portal_diario_paciente
   USING (tenant_id IN (SELECT tenant_id FROM public.profiles WHERE id = auth.uid()))
   WITH CHECK (tenant_id IN (SELECT tenant_id FROM public.profiles WHERE id = auth.uid()));
 
--- 3. RPC: OBTENER DIARIO (CON feedback_profesional Y feedback_no_leidos) ------
+-- 3. RPC: OBTENER DIARIO (CON feedback_profesional Y feedback_no_leidos 14d) --
 CREATE OR REPLACE FUNCTION public.fn_obtener_diario_paciente(
   p_token TEXT,
   p_fecha DATE,
@@ -63,11 +64,11 @@ BEGIN
     SELECT
       d.fecha,
       d.feedback_profesional->>'reaccion' AS reaccion,
-      left(COALESCE(d.feedback_profesional->>'mensaje', ''), 80) AS resumen,
+      COALESCE(d.feedback_profesional->>'mensaje', '') AS mensaje,
       d.feedback_profesional->>'updated_at' AS updated_at
     FROM public.portal_diario_paciente d
     WHERE d.paciente_id = v_acc.paciente_id
-      AND d.fecha >= (CURRENT_DATE - 7)
+      AND d.fecha >= (CURRENT_DATE - 14)
       AND d.feedback_profesional IS NOT NULL
       AND COALESCE((d.feedback_profesional->>'visto_paciente')::boolean, false) = false
   ) t;
@@ -163,3 +164,6 @@ $$;
 
 REVOKE ALL ON FUNCTION public.fn_marcar_feedback_visto(TEXT, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_marcar_feedback_visto(TEXT, DATE, TEXT) TO anon, authenticated;
+
+-- 5. RECARGAR ESQUEMA DE POSTGREST --------------------------------------------
+NOTIFY pgrst, 'reload schema';
