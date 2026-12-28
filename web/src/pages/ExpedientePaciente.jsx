@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { 
-  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2, FileText
+  ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, AlertCircle, Loader2, FileText, Smartphone
 } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import DossierIntegralPrint from '../components/DossierIntegralPrint'
@@ -19,6 +19,7 @@ import ExportDashboardModal from '../components/ExportDashboardModal'
 import AnamnesisForm from '../components/AnamnesisForm'
 import DietocalculoSMAE from '../components/dietocalculo/DietocalculoSMAE'
 import RecomendacionesGeneralesCard from '../components/RecomendacionesGeneralesCard'
+import ModalPortalPaciente from '../components/ModalPortalPaciente'
 import { normalizeGenero, generoLabel, GENERO_DEFAULT } from '../lib/genero'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
 import { EMPTY_DOSSIER_ANEXOS, fetchDossierAnexosPaciente } from '../lib/dossierAnexos'
@@ -61,6 +62,7 @@ export default function ExpedientePaciente() {
   const [ultimoPlan, setUltimoPlan] = useState(null)
   const [historialConsultas, setHistorialConsultas] = useState([])
   const [showExportModal, setShowExportModal] = useState(false)
+  const [showPortalModal, setShowPortalModal] = useState(false)
   const [printConfig, setPrintConfig] = useState(null)
   const [listaDietocalculos, setListaDietocalculos] = useState([])
   const [loadingDietocalculos, setLoadingDietocalculos] = useState(false)
@@ -559,6 +561,13 @@ export default function ExpedientePaciente() {
           </button>
           <button
             type="button"
+            onClick={() => setShowPortalModal(true)}
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-medium text-sm hover:bg-slate-50 shadow-sm transition-all cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4 text-teal-600" /> Portal Paciente
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('citas')}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-medium text-sm hover:bg-slate-50 shadow-sm transition-all cursor-pointer"
           >
@@ -943,6 +952,18 @@ export default function ExpedientePaciente() {
           loadingDietocalculos={loadingDietocalculos}
           perfilProfesional={perfilProfesional}
           dossierAnexos={dossierAnexos}
+        />
+      )}
+
+      {/* ── Modal Portal del Paciente (enlace móvil sin contraseña) ── */}
+      {showPortalModal && (
+        <ModalPortalPaciente
+          isOpen={showPortalModal}
+          onClose={() => setShowPortalModal(false)}
+          pacienteId={id}
+          tenantId={paciente?.tenant_id}
+          pacienteNombre={nombrePaciente}
+          pacienteTelefono={paciente?.phone}
         />
       )}
 

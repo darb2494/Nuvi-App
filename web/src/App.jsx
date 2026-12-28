@@ -25,6 +25,7 @@ import Alimentos from './pages/Alimentos'
 import Recetas from './pages/Recetas'
 import AgendaGlobal from './pages/AgendaGlobal'
 import Configuracion from './pages/Configuracion'
+import PortalPaciente from './pages/PortalPaciente'
 
 // ── Pantalla de configuración inicial (falta .env) ───────────────────────────
 
@@ -84,8 +85,15 @@ function LoadingScreen({ message = 'Cargando Nuvi...' }) {
 }
 
 // ── Componente raíz ───────────────────────────────────────────────────────────
-
+// La ruta pública /p/:token (Portal del Paciente) se resuelve ANTES de cualquier
+// verificación de sesión, tenant o redirección a Auth/PendingApproval.
 export default function App() {
+  const isPortalPaciente = typeof window !== 'undefined' && /^\/p\/[^/]+\/?$/.test(window.location.pathname)
+  if (isPortalPaciente) return <PortalPaciente />
+  return <AppConSesion />
+}
+
+function AppConSesion() {
   const [session,    setSession]    = useState(undefined)
   const [tenantInfo, setTenantInfo] = useState(undefined) // undefined = cargando, null = sin perfil, objeto = ok
   const [appLoading, setAppLoading] = useState(true)
