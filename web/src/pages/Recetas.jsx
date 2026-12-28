@@ -213,7 +213,7 @@ export default function Recetas({ tenantId }) {
                     <span className="font-semibold">{ings.length} ingr:</span> {ings.map(i => i.nombre).join(', ')}
                   </p>
 
-                  <div className="grid grid-cols-5 gap-1.5 pt-4 border-t border-slate-100">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 pt-4 border-t border-slate-100">
                     <div className="flex flex-col items-center p-1.5 bg-orange-50 rounded-lg text-orange-700" title="Calorías">
                       <Flame className="w-3.5 h-3.5 mb-0.5 opacity-70" />
                       <span className="text-xs font-black">{Math.round(receta.calorias || 0)}</span>

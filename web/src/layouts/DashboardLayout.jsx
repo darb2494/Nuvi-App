@@ -93,7 +93,7 @@ export default function DashboardLayout({ session, tenantName, userName }) {
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* ── Sidebar (Escritorio) ───────────────────────────────────────────── */}
-      <aside className="hidden md:flex flex-col w-64 bg-white border-r border-slate-200">
+      <aside className="hidden lg:flex flex-col w-64 bg-white border-r border-slate-200 shrink-0">
         <div className="h-16 flex items-center px-6 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 bg-teal-600 rounded-lg flex items-center justify-center">
@@ -132,7 +132,7 @@ export default function DashboardLayout({ session, tenantName, userName }) {
 
       {/* ── Menú Móvil (Overlay) ───────────────────────────────────────────── */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setIsMobileMenuOpen(false)} />
           <aside className="relative w-64 max-w-sm bg-white h-full flex flex-col shadow-xl">
             <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200">
@@ -170,31 +170,32 @@ export default function DashboardLayout({ session, tenantName, userName }) {
       )}
 
       {/* ── Contenido Principal ────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         {/* Header Superior */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 sm:px-6 lg:px-8 z-10 relative">
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-2 px-4 sm:px-6 lg:px-8 z-10 relative">
           
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button 
               onClick={() => setIsMobileMenuOpen(true)}
-              className="md:hidden text-slate-500 hover:text-slate-700"
+              className="lg:hidden text-slate-500 hover:text-slate-700 p-1 -ml-1 rounded-lg hover:bg-slate-100 shrink-0 cursor-pointer"
+              aria-label="Abrir menú"
             >
               <Menu className="w-6 h-6" />
             </button>
             
-            <div ref={clinicDropdownRef} className="relative">
+            <div ref={clinicDropdownRef} className="relative min-w-0">
               <button
                 type="button"
                 onClick={() => setIsClinicModalOpen(v => !v)}
-                className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 font-semibold px-2.5 py-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-colors cursor-pointer"
+                className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 font-semibold px-2 sm:px-2.5 py-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-colors cursor-pointer max-w-full"
                 title="Información de tu clínica / consultorio"
               >
                 <Building className="w-4 h-4 text-teal-600 shrink-0" />
-                <span className="truncate max-w-[160px] sm:max-w-[260px]">{clinicDisplayName}</span>
+                <span className="truncate max-w-[140px] sm:max-w-[260px]">{clinicDisplayName}</span>
               </button>
 
               {isClinicModalOpen && (
-                <div className="absolute left-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute left-0 mt-2 w-[calc(100vw-2rem)] sm:w-72 max-w-xs bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50 space-y-3 animate-in fade-in zoom-in-95 duration-150">
                   <div className="flex items-start gap-2.5">
                     <div className="p-2 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 shrink-0">
                       <Building className="w-4 h-4" />

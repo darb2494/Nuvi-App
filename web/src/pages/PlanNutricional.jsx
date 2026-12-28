@@ -254,7 +254,7 @@ function CalculatorPanel({ setTargets, pacienteData, onParamsChange, loadedParam
         className="flex items-center justify-between px-5 py-4 cursor-pointer hover:bg-slate-50 transition-colors"
         onClick={() => setExpanded(!expanded)}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="bg-indigo-100 text-indigo-600 p-2 rounded-lg">
             <Calculator className="w-5 h-5" />
           </div>
@@ -462,7 +462,7 @@ function MealDistributionPanel({ targets, activeBlocks, distribution, setDistrib
         className="flex items-center justify-between px-5 py-3 cursor-pointer hover:bg-slate-50 transition-colors"
         onClick={() => setExpanded(!expanded)}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="bg-sky-100 text-sky-600 p-2 rounded-lg">
             <Activity className="w-4 h-4" />
           </div>
@@ -522,7 +522,7 @@ function BlockConfigPanel({ activeBlocks, onToggle }) {
         className="flex items-center justify-between px-5 py-3 cursor-pointer hover:bg-slate-50 transition-colors"
         onClick={() => setExpanded(!expanded)}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="bg-slate-100 text-slate-600 p-2 rounded-lg">
             <Settings2 className="w-4 h-4" />
           </div>
@@ -615,7 +615,7 @@ function MacrosStickyBar({ meals, targets, activeBlocks }) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sticky top-0 z-10 mb-6 backdrop-blur-md bg-white/90">
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         {macros.map(({ label, value, target, unit, color, icon: Icon, isWater, allowDecimal }) => {
           if (isWater) {
             const liters = target ? (target / 1000).toFixed(1) : 0
@@ -1195,7 +1195,7 @@ function MealCard({ config, items, onAdd, onCantidadChange, onRemove, onIngredie
         className={`flex items-center justify-between px-5 py-3.5 cursor-pointer select-none border-b ${expanded ? colors.border + ' rounded-t-2xl' : 'border-transparent rounded-2xl'} ${colors.bg} transition-colors`}
         onClick={() => setExpanded(e => !e)}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${colors.icon}`}>
             <Icon className="w-4 h-4" />
           </div>
@@ -1209,7 +1209,7 @@ function MealCard({ config, items, onAdd, onCantidadChange, onRemove, onIngredie
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {mealTotals.calorias > 0 && (
             <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${colors.badge}`}>
               {Math.round(mealTotals.calorias)} kcal
@@ -1371,7 +1371,7 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="bg-teal-100 p-2 rounded-lg text-teal-600">
               <Bookmark className="w-5 h-5" />
             </div>
@@ -1767,7 +1767,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
               : `${totalItems} alimento${totalItems > 1 ? 's' : ''} en el plan actual`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {saved && (
             <span className="text-sm text-emerald-600 font-semibold animate-in fade-in duration-200">
               ✓ Plan guardado
@@ -1831,7 +1831,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
       
       <BlockConfigPanel activeBlocks={activeBlocks} onToggle={handleToggleBlock} />
 
-      <div className="flex flex-wrap items-center gap-2 mb-4 pb-2">
+      <div className="flex overflow-x-auto sm:flex-wrap items-center gap-2 mb-4 pb-2">
         {menus.map(menu => {
           const isActive = menu.id === activeMenuId
           return (

@@ -554,7 +554,7 @@ export default function ExpedientePaciente() {
             </div>
           </div>
         </div>
-        <div className="relative z-10 w-full sm:w-auto flex flex-wrap items-center gap-3">
+        <div className="relative z-10 w-full sm:w-auto flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
           <button 
             onClick={handleAbrirExportModal}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold text-sm shadow-sm shadow-teal-200 transition-all cursor-pointer"
@@ -580,7 +580,7 @@ export default function ExpedientePaciente() {
 
       {/* ── Navegación por Pestañas ─────────────────────────────────────────── */}
       <div className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <nav className="flex overflow-x-auto hide-scrollbar">
+        <nav className="flex overflow-x-auto hide-scrollbar gap-1 pb-1">
           {tabs.map((tab) => {
             const TabIcon = tab.icon
             return (

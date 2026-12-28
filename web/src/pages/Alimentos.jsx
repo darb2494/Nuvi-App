@@ -375,7 +375,7 @@ export default function Alimentos({ tenantId }) {
       {/* ── Tabla ─────────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm border-collapse">
+          <table className="w-full min-w-[640px] text-left text-sm border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 font-semibold text-xs uppercase tracking-wider">
                 <th className="px-5 py-3 w-16">Cód.</th>

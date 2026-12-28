@@ -1015,7 +1015,7 @@ export default function AntropometriaISAK({
 
           {/* D — Diámetros */}
           <SectionCard title="D · Diámetros Óseos (cm) + Z Phantom" color="bg-purple-500" icon={Dumbbell}>
-            <div className="grid grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
               <Field label="Húmero"             name="dHumero" value={form.dHumero} onChange={handleChange} showZ zScore={z.dHumero} />
               <Field label="Muñeca (biestiloideo)" name="dMuneca" value={form.dMuneca} onChange={handleChange} showZ zScore={z.dMuneca} />
               <Field label="Fémur"              name="dFemur"  value={form.dFemur}  onChange={handleChange} showZ zScore={z.dFemur} />
@@ -1053,7 +1053,8 @@ export default function AntropometriaISAK({
             <div className="bg-slate-50/50 border-b border-slate-100 px-6 py-4 flex justify-between items-center text-slate-900">
               <span className="font-black text-sm uppercase tracking-wider">Composición corporal</span>
             </div>
-            <table className="w-full text-xs text-left text-slate-800">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[380px] text-xs text-left text-slate-800">
               <thead>
                 <tr className="border-b border-slate-200">
                   <th className="py-2 px-3 font-bold bg-white w-1/2 text-teal-700">Fraccionamiento molecular</th>
@@ -1099,7 +1100,8 @@ export default function AntropometriaISAK({
                   <td className="py-2 pr-3 text-right">{fmtZTable(calc.zMasaOsea)}</td>
                 </tr>
               </tbody>
-            </table>
+              </table>
+            </div>
           </div>
 
           {/* Gráficos de Fraccionamiento (PieCharts side by side) */}
