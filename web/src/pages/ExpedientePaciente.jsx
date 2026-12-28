@@ -917,6 +917,9 @@ export default function ExpedientePaciente() {
             pacienteData={pacienteData}
             planCargado={planCargado}
             clearPlanCargado={() => setPlanCargado(null)}
+            onPlanSaved={(savedPlan) => {
+              if (savedPlan) setUltimoPlan(savedPlan)
+            }}
           />
         )}
 

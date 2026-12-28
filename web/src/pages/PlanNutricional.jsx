@@ -1418,15 +1418,16 @@ function GuardarRecetaModal({ isOpen, onClose, mealKey, items, totals, tenantId 
 }
 
 // ── Componente Principal: PlanNutricional ─────────────────────────────────────
-export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, pacienteData, planCargado, clearPlanCargado }) {
+export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, pacienteData, planCargado, clearPlanCargado, onPlanSaved }) {
   const initialMenuId = crypto.randomUUID()
-  const [menus, setMenus] = useState([{ id: initialMenuId, nombre: 'Menú 1', meals: EMPTY_MEALS }])
+  const [menus, setMenus] = useState([{ id: initialMenuId, nombre: 'Menú 1', meals: { ...EMPTY_MEALS } }])
   const [activeMenuId, setActiveMenuId] = useState(initialMenuId)
   const [activeBlocks, setActiveBlocks] = useState(['desayuno', 'almuerzo', 'cena'])
   const [distribution, setDistribution] = useState({})
   const [loadedParams, setLoadedParams] = useState(null)
   const [saving, setSaving]   = useState(false)
   const [saved, setSaved]     = useState(false)
+  const autoLoadedPacienteRef = useRef(null)
   const [recetaModal, setRecetaModal] = useState({ open: false, mealKey: null, items: [], totals: {} })
   const [comprasModalOpen, setComprasModalOpen] = useState(false)
   const [intercambiosModalOpen, setIntercambiosModalOpen] = useState(false)
@@ -1458,28 +1459,64 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
     calculatorParamsRef.current = { formula, macrosConfig, agua_ml }
   }, [])
 
-  // Cargar un plan anterior
+  // Helper reutilizable para hidratar menús y bloques con _rowId y macros normalizados
+  const hidratarMenusYBloques = useCallback((rawMenu, rawBloquesActivos) => {
+    const derivedKeys = new Set(Array.isArray(rawBloquesActivos) ? rawBloquesActivos : [])
+    let newMenus = []
+
+    if (Array.isArray(rawMenu)) {
+      newMenus = rawMenu.map((m, idx) => {
+        const newMeals = { ...EMPTY_MEALS }
+        Object.entries(m?.meals || {}).forEach(([key, entries]) => {
+          if (!Array.isArray(entries)) return
+          if (entries.length > 0) derivedKeys.add(key)
+          newMeals[key] = entries.map((entry) => {
+            if (entry?.tipo === 'receta') {
+              return {
+                ...entry,
+                _rowId: crypto.randomUUID(),
+                ingredientes: (entry.ingredientes || []).map(normalizeIngredient),
+              }
+            }
+            return normalizeIngredient({ ...entry, _rowId: crypto.randomUUID() })
+          })
+        })
+        return { id: crypto.randomUUID(), nombre: m?.nombre || `Menú ${idx + 1}`, meals: newMeals }
+      })
+    } else if (rawMenu && typeof rawMenu === 'object') {
+      const newMeals = { ...EMPTY_MEALS }
+      Object.entries(rawMenu).forEach(([key, entries]) => {
+        if (!Array.isArray(entries)) return
+        if (entries.length > 0) derivedKeys.add(key)
+        newMeals[key] = entries.map((entry) => {
+          if (entry?.tipo === 'receta') {
+            return {
+              ...entry,
+              _rowId: crypto.randomUUID(),
+              ingredientes: (entry.ingredientes || []).map(normalizeIngredient),
+            }
+          }
+          return normalizeIngredient({ ...entry, _rowId: crypto.randomUUID() })
+        })
+      })
+      newMenus = [{ id: crypto.randomUUID(), nombre: 'Pauta Base', meals: newMeals }]
+    }
+
+    const finalBlocks = derivedKeys.size > 0
+      ? Array.from(derivedKeys)
+      : ['desayuno', 'almuerzo', 'cena']
+
+    setActiveBlocks(finalBlocks)
+    if (newMenus.length > 0) {
+      setMenus(newMenus)
+      setActiveMenuId(newMenus[0].id)
+    }
+  }, [])
+
+  // Cargar un plan anterior (explícito desde Historial)
   useEffect(() => {
     if (planCargado) {
-      let derivedBlocks = Array.isArray(planCargado.bloques_activos) && planCargado.bloques_activos.length > 0
-        ? planCargado.bloques_activos
-        : null
-
-      if (!derivedBlocks && planCargado.menu) {
-        if (Array.isArray(planCargado.menu)) {
-          const keysSet = new Set()
-          planCargado.menu.forEach(m => {
-            Object.entries(m?.meals || {}).forEach(([k, arr]) => {
-              if (Array.isArray(arr) && arr.length > 0) keysSet.add(k)
-            })
-          })
-          derivedBlocks = Array.from(keysSet)
-        } else if (typeof planCargado.menu === 'object') {
-          derivedBlocks = Object.keys(planCargado.menu)
-        }
-      }
-      setActiveBlocks(derivedBlocks && derivedBlocks.length > 0 ? derivedBlocks : ['desayuno', 'almuerzo', 'cena'])
-      
+      autoLoadedPacienteRef.current = pacienteId || '__explicit__'
       const req = planCargado.requerimientos || {}
       setLoadedParams({
         formula: req.formula || 'mifflin',
@@ -1490,45 +1527,67 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
       })
 
       if (planCargado.menu) {
-        if (Array.isArray(planCargado.menu)) {
-          // Formato nuevo (Multi-menu)
-          const newMenus = planCargado.menu.map(m => {
-            const newMeals = {}
-            Object.entries(m.meals || {}).forEach(([key, entries]) => {
-              newMeals[key] = entries.map(entry => {
-                if (entry.tipo === 'receta') {
-                  return { ...entry, _rowId: crypto.randomUUID(), ingredientes: (entry.ingredientes || []).map(normalizeIngredient) }
-                }
-                return normalizeIngredient({ ...entry, _rowId: crypto.randomUUID() })
-              })
-            })
-            return { id: crypto.randomUUID(), nombre: m.nombre, meals: newMeals }
-          })
-          if (newMenus.length > 0) {
-            setMenus(newMenus)
-            setActiveMenuId(newMenus[0].id)
-          }
-        } else {
-          // Formato antiguo (un solo menú)
-          const newMeals = {}
-          Object.entries(planCargado.menu).forEach(([key, entries]) => {
-            newMeals[key] = entries.map(entry => {
-              if (entry.tipo === 'receta') {
-                return { ...entry, _rowId: crypto.randomUUID(), ingredientes: (entry.ingredientes || []).map(normalizeIngredient) }
-              }
-              return normalizeIngredient({ ...entry, _rowId: crypto.randomUUID() })
-            })
-          })
-          const oldId = crypto.randomUUID()
-          setMenus([{ id: oldId, nombre: 'Pauta Base', meals: newMeals }])
-          setActiveMenuId(oldId)
-        }
+        hidratarMenusYBloques(planCargado.menu, planCargado.bloques_activos)
       }
 
       showToast('Plan cargado. Calorías recalculadas con datos actuales del paciente.', 'success')
       if (clearPlanCargado) clearPlanCargado()
     }
-  }, [planCargado, clearPlanCargado])
+  }, [planCargado, clearPlanCargado, hidratarMenusYBloques, pacienteId])
+
+  // Auto-rehidratar el plan más reciente guardado en Supabase al montar o volver a la pestaña
+  useEffect(() => {
+    if (!pacienteId || planCargado) return
+    if (autoLoadedPacienteRef.current === pacienteId) return
+    autoLoadedPacienteRef.current = pacienteId
+
+    let cancelled = false
+    supabase
+      .from('planes_nutricionales')
+      .select('id, fecha_creacion, bloques_activos, requerimientos, menu')
+      .eq('paciente_id', pacienteId)
+      .order('fecha_creacion', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          console.error('Error cargando último plan del paciente:', error)
+          return
+        }
+        if (!data) return
+        const req = data.requerimientos || {}
+        setLoadedParams({
+          formula: req.formula || 'mifflin',
+          macrosConfig: req.macros_config || req.macrosConfig || null,
+          macrosPct: req.macros_pct || null,
+          caloriasMedidas: req.calorias || 2000,
+          agua_ml: req.agua_ml,
+        })
+        if (data.menu) {
+          hidratarMenusYBloques(data.menu, data.bloques_activos)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) console.error('Excepción cargando último plan:', err)
+      })
+
+    return () => { cancelled = true }
+  }, [pacienteId, planCargado, hidratarMenusYBloques])
+
+  const handleNuevoPlanEnBlanco = () => {
+    const hasItems = menus.some((m) =>
+      Object.values(m?.meals || {}).some((arr) => Array.isArray(arr) && arr.length > 0)
+    )
+    if (hasItems && !window.confirm('¿Empezar un nuevo plan en blanco? Los cambios no guardados se perderán.')) {
+      return
+    }
+    const newId = crypto.randomUUID()
+    setMenus([{ id: newId, nombre: 'Menú 1', meals: { ...EMPTY_MEALS } }])
+    setActiveMenuId(newId)
+    setActiveBlocks(['desayuno', 'almuerzo', 'cena'])
+    showToast('Nuevo plan en blanco listo.', 'success')
+  }
 
   const handleToggleBlock = (key) => {
     setActiveBlocks(prev => 
@@ -1719,18 +1778,22 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
         fecha_creacion: new Date().toISOString(), // Asignación explícita de fecha real actual
       }
 
-      const { error } = await supabase
+      const { data: savedRow, error } = await supabase
         .from('planes_nutricionales')
         .insert(payload)
+        .select('id, fecha_creacion, bloques_activos, requerimientos, menu')
+        .single()
 
       if (error) throw error
 
       setSaved(true)
       setTimeout(() => setSaved(false), 4000)
+      onPlanSaved?.(savedRow)
       showToast('¡Plan Nutricional guardado exitosamente! 🎉', 'success')
     } catch (err) {
       console.error('Error al guardar plan:', err)
       showToast(`Error al guardar: ${err.message}`, 'error')
+      window.alert(`Error al guardar el plan nutricional:\n${err.message}`)
     } finally {
       setSaving(false)
     }
@@ -1773,6 +1836,15 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
               ✓ Plan guardado
             </span>
           )}
+          <button
+            type="button"
+            onClick={handleNuevoPlanEnBlanco}
+            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-700 px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-slate-50 shadow-sm transition-colors cursor-pointer"
+            title="Empezar un nuevo plan en blanco"
+          >
+            <Plus className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Nuevo</span>
+          </button>
           <button
             type="button"
             onClick={() => setPlantillasModalOpen(true)}
@@ -1966,34 +2038,7 @@ export default function PlanNutricional({ pacienteId, tenantId, pacienteNombre, 
         onLoadTemplate={(plantilla) => {
           const rawMenus = Array.isArray(plantilla?.menus) ? plantilla.menus : []
           if (rawMenus.length === 0) return
-          const clonedMenus = rawMenus.map((m, idx) => {
-            const mealsCopy = { ...EMPTY_MEALS }
-            const srcMeals = (m?.meals && typeof m.meals === 'object') ? m.meals : {}
-            Object.entries(srcMeals).forEach(([k, entries]) => {
-              if (!Array.isArray(entries)) return
-              mealsCopy[k] = entries.map((entry) => {
-                const clonedEntry = JSON.parse(JSON.stringify(entry))
-                clonedEntry.rowId = crypto.randomUUID()
-                if (Array.isArray(clonedEntry.ingredientes)) {
-                  clonedEntry.ingredientes = clonedEntry.ingredientes.map((ing) => ({
-                    ...ing,
-                    rowId: crypto.randomUUID(),
-                  }))
-                }
-                return clonedEntry
-              })
-            })
-            return {
-              id: crypto.randomUUID(),
-              nombre: m?.nombre || `Menú ${idx + 1}`,
-              meals: mealsCopy,
-            }
-          })
-          setMenus(clonedMenus)
-          setActiveMenuId(clonedMenus[0].id)
-          if (Array.isArray(plantilla?.bloques_activos) && plantilla.bloques_activos.length > 0) {
-            setActiveBlocks([...plantilla.bloques_activos])
-          }
+          hidratarMenusYBloques(rawMenus, plantilla?.bloques_activos)
           showToast(`Plantilla "${plantilla.nombre}" cargada. Se conservaron los datos biométricos del paciente.`, 'success')
         }}
       />
