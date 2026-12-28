@@ -2,13 +2,16 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   Loader2, Lock, AlertTriangle, MessageCircle, Utensils, ArrowLeftRight, TrendingUp,
   Search, ChevronDown, ChevronUp, Droplets, Flame, Beef, Wheat, Sprout, CalendarCheck,
-  X, Image as ImageIcon, Calculator, FileText, Coffee, ArrowRight, ClipboardCheck
+  X, Image as ImageIcon, Calculator, FileText, Coffee, ArrowRight, ClipboardCheck,
+  ShoppingCart, Scale, Download, Check
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip
 } from 'recharts'
 import { supabase } from '../lib/supabaseClient'
 import TabHoy from '../components/portal/TabHoy'
+import TabComprasPortal from '../components/portal/TabComprasPortal'
+import { getTodayLocalISO } from '../components/portal/portalUtils'
 import { sanitizeRichTextHtml, hasRichTextContent } from '../lib/richTextSanitizer'
 import {
   LISTAS_INTERCAMBIOS_UCV,
@@ -512,13 +515,76 @@ function TabIntercambios({ data }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pestaña 3 — Mi Progreso
+// Pestaña 5 — Mi Progreso (incluye Auto-registro de Peso en Casa)
 // ─────────────────────────────────────────────────────────────────────────────
-function TabProgreso({ data }) {
+function TabProgreso({ data, token, pin = null }) {
   const [zoomUrl, setZoomUrl] = useState(null)
+  const [pesosCasa, setPesosCasa] = useState([])
+  const [loadingPesos, setLoadingPesos] = useState(true)
+  const [pesoInput, setPesoInput] = useState('')
+  const [fechaInput, setFechaInput] = useState(() => getTodayLocalISO())
+  const [notaInput, setNotaInput] = useState('')
+  const [savingPeso, setSavingPeso] = useState(false)
+  const [pesoSaved, setPesoSaved] = useState(false)
+  const [pesoError, setPesoError] = useState(null)
+
   const evol = useMemo(() => (Array.isArray(data.evolucion) ? data.evolucion : []), [data.evolucion])
   const urls = Array.isArray(data.anexos?.informe_antropometrico_urls) ? data.anexos.informe_antropometrico_urls : []
   const cita = data.proxima_cita
+
+  const fetchPesosCasa = useCallback(async () => {
+    if (!token) return
+    setLoadingPesos(true)
+    try {
+      const { data: res, error } = await supabase.rpc('fn_obtener_pesos_casa', {
+        p_token: token,
+        p_pin: pin || null,
+      })
+      if (error) throw error
+      if (Array.isArray(res?.items)) setPesosCasa(res.items)
+    } catch (err) {
+      console.warn('No se pudieron cargar pesos en casa:', err)
+    } finally {
+      setLoadingPesos(false)
+    }
+  }, [token, pin])
+
+  useEffect(() => {
+    fetchPesosCasa()
+  }, [fetchPesosCasa])
+
+  const handleGuardarPesoCasa = async (e) => {
+    e.preventDefault()
+    const num = parseFloat(String(pesoInput).replace(',', '.'))
+    if (!Number.isFinite(num) || num <= 0 || num >= 500) {
+      setPesoError('Ingresa un peso válido en kg.')
+      return
+    }
+    setSavingPeso(true)
+    setPesoError(null)
+    setPesoSaved(false)
+    try {
+      const { data: res, error } = await supabase.rpc('fn_guardar_peso_casa', {
+        p_token: token,
+        p_fecha: fechaInput || getTodayLocalISO(),
+        p_peso_kg: num,
+        p_nota: notaInput.trim() || null,
+        p_pin: pin || null,
+      })
+      if (error) throw error
+      if (res?.error) throw new Error('No se pudo guardar el peso.')
+      setPesoInput('')
+      setNotaInput('')
+      setPesoSaved(true)
+      setTimeout(() => setPesoSaved(false), 2500)
+      fetchPesosCasa()
+    } catch (err) {
+      console.error('Error guardando peso en casa:', err)
+      setPesoError(err?.message || 'Error al guardar.')
+    } finally {
+      setSavingPeso(false)
+    }
+  }
 
   const chartData = useMemo(() => evol
     .filter((m) => m.peso_kg != null)
@@ -602,6 +668,94 @@ function TabProgreso({ data }) {
         )}
       </section>
 
+      {/* Auto-registro de peso en casa */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Scale className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-slate-900">Registrar mi peso en casa</h2>
+              <p className="text-[11px] text-slate-500">Separado de tus mediciones oficiales en consulta.</p>
+            </div>
+          </div>
+          {pesoSaved && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+              <Check className="w-3.5 h-3.5" /> Guardado
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleGuardarPesoCasa} className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Peso (kg)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="1"
+                max="499"
+                value={pesoInput}
+                onChange={(e) => setPesoInput(e.target.value)}
+                placeholder="Ej. 68.5"
+                className="w-full px-3 py-2 text-sm font-bold border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-teal-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Fecha</label>
+              <input
+                type="date"
+                max={getTodayLocalISO()}
+                value={fechaInput}
+                onChange={(e) => setFechaInput(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-semibold border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-teal-500"
+              />
+            </div>
+          </div>
+          <input
+            type="text"
+            value={notaInput}
+            onChange={(e) => setNotaInput(e.target.value)}
+            placeholder="Nota opcional (ej. en ayunas)"
+            className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-teal-500"
+          />
+          {pesoError && <p className="text-xs font-semibold text-rose-600">{pesoError}</p>}
+          <button
+            type="submit"
+            disabled={savingPeso}
+            className="w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            style={{ backgroundColor: BRAND }}
+          >
+            {savingPeso ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Scale className="w-3.5 h-3.5" />}
+            {savingPeso ? 'Guardando…' : 'Guardar peso en casa'}
+          </button>
+        </form>
+
+        {!loadingPesos && pesosCasa.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Historial reciente</p>
+            <ul className="divide-y divide-slate-100">
+              {pesosCasa.slice(0, 6).map((item) => (
+                <li key={item.id || item.fecha} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-700">
+                      {(parseDateOnly(item.fecha) || new Date()).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </span>
+                    <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+                      Peso en casa
+                    </span>
+                    {item.nota && <p className="text-[11px] text-slate-400 truncate mt-0.5">{item.nota}</p>}
+                  </div>
+                  <span className="text-sm font-black text-slate-900 shrink-0">{fmtNum(item.peso_kg)} kg</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
       {/* Informe antropométrico */}
       {urls.length > 0 && (
         <section className="space-y-2.5">
@@ -631,12 +785,13 @@ function TabProgreso({ data }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pestañas (Fase 2: Hoy, Mi Plan, Intercambios, Progreso)
+// Pestañas (Fase 4: Hoy, Plan, Compras, Intercambios, Progreso)
 // ─────────────────────────────────────────────────────────────────────────────
 const TABS = [
   { id: 'hoy', label: 'Hoy', icon: ClipboardCheck, component: TabHoy },
-  { id: 'plan', label: 'Mi Plan', icon: Utensils, component: TabMiPlan },
-  { id: 'intercambios', label: 'Intercambios', icon: ArrowLeftRight, component: TabIntercambios },
+  { id: 'plan', label: 'Plan', icon: Utensils, component: TabMiPlan },
+  { id: 'compras', label: 'Compras', icon: ShoppingCart, component: TabComprasPortal },
+  { id: 'intercambios', label: 'Interc.', icon: ArrowLeftRight, component: TabIntercambios },
   { id: 'progreso', label: 'Progreso', icon: TrendingUp, component: TabProgreso },
 ]
 
@@ -653,6 +808,48 @@ export default function PortalPaciente() {
   const [wrongPin, setWrongPin] = useState(false)
   const [checking, setChecking] = useState(false)
   const [activeTab, setActiveTab] = useState('hoy')
+
+  // PWA install prompt banner
+  const [deferredPrompt, setDeferredPrompt] = useState(null)
+  const [showInstallBanner, setShowInstallBanner] = useState(false)
+  const [isIosDevice, setIsIosDevice] = useState(false)
+
+  useEffect(() => {
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
+    const dismissed = localStorage.getItem('nuvi_pwa_banner_dismissed') === '1'
+    if (isStandalone || dismissed) return
+
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
+    setIsIosDevice(ios)
+    if (ios) {
+      setShowInstallBanner(true)
+    }
+
+    const onBeforeInstall = (e) => {
+      e.preventDefault()
+      setDeferredPrompt(e)
+      setShowInstallBanner(true)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+  }, [])
+
+  const handleInstallPwa = async () => {
+    if (!deferredPrompt) return
+    deferredPrompt.prompt()
+    try {
+      await deferredPrompt.userChoice
+    } catch {
+      // ignorar
+    }
+    setDeferredPrompt(null)
+    setShowInstallBanner(false)
+  }
+
+  const handleDismissPwaBanner = () => {
+    localStorage.setItem('nuvi_pwa_banner_dismissed', '1')
+    setShowInstallBanner(false)
+  }
 
   const cargar = useCallback(async (pin = null) => {
     try {
@@ -715,6 +912,37 @@ export default function PortalPaciente() {
   return (
     <Shell>
       <div className="pb-24">
+        {/* Banner discreto PWA */}
+        {showInstallBanner && (
+          <div className="bg-teal-900 text-white px-4 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold truncate">Añade tu portal a la pantalla de inicio</p>
+              {isIosDevice && !deferredPrompt && (
+                <p className="text-teal-100 text-[10px]">Toca Compartir → Agregar a inicio</p>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {deferredPrompt && (
+                <button
+                  type="button"
+                  onClick={handleInstallPwa}
+                  className="inline-flex items-center gap-1 bg-white text-teal-900 font-extrabold px-2.5 py-1 rounded-full text-[10px] cursor-pointer"
+                >
+                  <Download className="w-3 h-3" /> Instalar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDismissPwaBanner}
+                className="p-1 text-teal-200 hover:text-white cursor-pointer"
+                aria-label="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Encabezado white-label */}
         <header className="px-5 pt-6 pb-5 text-white rounded-b-3xl" style={{ background: `linear-gradient(160deg, ${BRAND}, #0f766e)` }}>
           <div className="flex items-center gap-3">
@@ -755,7 +983,7 @@ export default function PortalPaciente() {
       </div>
 
       {/* Navegación inferior fija */}
-      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid grid-cols-4 z-50 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid grid-cols-5 z-50 pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => {
           const Icon = t.icon
           const active = t.id === activeTab

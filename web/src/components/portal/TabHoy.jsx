@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   ChevronLeft, ChevronRight, Check, Loader2, Plus, Trash2, Droplets, Flame,
-  Minus, ChevronDown, ChevronUp, Activity, AlertCircle
+  Minus, ChevronDown, ChevronUp, Activity, AlertCircle, Camera, X
 } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import ModalAgregarAlimentoPortal from './ModalAgregarAlimentoPortal'
@@ -29,6 +29,44 @@ const SACIEDAD_OPTS = ['Con hambre', 'Satisfecho', 'Muy lleno']
 const DIGESTION_OPTS = ['Bien', 'Pesadez', 'Molestia']
 const SUENO_OPTS = ['<6h', '6-7h', '7-8h', '>8h']
 
+const MAX_FOTOS_DIA = 5
+
+function compressImageToDataUrl(file, maxSize = 600, quality = 0.65) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('Formato de imagen no compatible.'))
+      img.onload = () => {
+        let w = img.naturalWidth || img.width
+        let h = img.naturalHeight || img.height
+        if (w > maxSize || h > maxSize) {
+          if (w >= h) {
+            h = Math.round((h * maxSize) / w)
+            w = maxSize
+          } else {
+            w = Math.round((w * maxSize) / h)
+            h = maxSize
+          }
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('Canvas no disponible.'))
+          return
+        }
+        ctx.drawImage(img, 0, 0, w, h)
+        resolve(canvas.toDataURL('image/jpeg', quality))
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
 export default function TabHoy({ data, token, pin = null }) {
   const todayISO = useMemo(() => getTodayLocalISO(), [])
   const [fecha, setFecha] = useState(todayISO)
@@ -39,6 +77,9 @@ export default function TabHoy({ data, token, pin = null }) {
   const [comidas, setComidas] = useState([])
   const [aguaMl, setAguaMl] = useState(0)
   const [checkin, setCheckin] = useState(EMPTY_CHECKIN)
+  const [fotosComidas, setFotosComidas] = useState([])
+  const [zoomFotoUrl, setZoomFotoUrl] = useState(null)
+  const [uploadingFoto, setUploadingFoto] = useState(null)
   const [checkinOpen, setCheckinOpen] = useState(false)
   const [activeMenuIdx, setActiveMenuIdx] = useState(0)
   const [modalBloque, setModalBloque] = useState(null) // { key, label } | null
@@ -92,6 +133,7 @@ export default function TabHoy({ data, token, pin = null }) {
         setComidas(Array.isArray(res?.comidas) ? res.comidas : [])
         setAguaMl(Math.max(0, Number(res?.agua_ml) || 0))
         setCheckin({ ...EMPTY_CHECKIN, ...(res?.checkin && typeof res.checkin === 'object' ? res.checkin : {}) })
+        setFotosComidas(Array.isArray(res?.fotos_comidas) ? res.fotos_comidas : [])
       })
       .catch((err) => {
         if (cancelled) return
@@ -109,7 +151,7 @@ export default function TabHoy({ data, token, pin = null }) {
   }, [token, pin, fecha])
 
   // Auto-save con debounce (solo cuando el paciente edita algo)
-  const persistNow = useCallback(async (nextComidas, nextAgua, nextCheckin, targetFecha) => {
+  const persistNow = useCallback(async (nextComidas, nextAgua, nextCheckin, nextFotos, targetFecha) => {
     setSaveState('saving')
     try {
       const { data: res, error } = await supabase.rpc('fn_guardar_diario_paciente', {
@@ -119,6 +161,7 @@ export default function TabHoy({ data, token, pin = null }) {
         p_agua_ml: Math.max(0, Math.round(nextAgua)),
         p_checkin: nextCheckin,
         p_pin: pin || null,
+        p_fotos_comidas: nextFotos,
       })
       if (error) throw error
       if (res?.error) throw new Error(res.error)
@@ -139,10 +182,10 @@ export default function TabHoy({ data, token, pin = null }) {
     clearTimeout(saveTimerRef.current)
     const targetFecha = fecha
     saveTimerRef.current = setTimeout(() => {
-      persistNow(comidas, aguaMl, checkin, targetFecha)
+      persistNow(comidas, aguaMl, checkin, fotosComidas, targetFecha)
     }, 600)
     return () => clearTimeout(saveTimerRef.current)
-  }, [comidas, aguaMl, checkin, fecha, loadingDay, persistNow])
+  }, [comidas, aguaMl, checkin, fotosComidas, fecha, loadingDay, persistNow])
 
   const markDirty = () => {
     dirtyRef.current = true
@@ -221,6 +264,35 @@ export default function TabHoy({ data, token, pin = null }) {
   const handleAguaDelta = (delta) => {
     markDirty()
     setAguaMl((prev) => Math.max(0, prev + delta))
+  }
+
+  const handleFotoSelected = async (bloqueKey, event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (fotosComidas.length >= MAX_FOTOS_DIA) return
+    setUploadingFoto(bloqueKey)
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 600, 0.65)
+      const nuevaFoto = {
+        id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        bloque: bloqueKey,
+        data_url: dataUrl,
+        nota: '',
+        created_at: new Date().toISOString(),
+      }
+      markDirty()
+      setFotosComidas((prev) => [...prev, nuevaFoto].slice(0, MAX_FOTOS_DIA))
+    } catch (err) {
+      console.error('Error comprimiendo foto:', err)
+    } finally {
+      setUploadingFoto(null)
+    }
+  }
+
+  const handleRemoveFoto = (fotoId) => {
+    markDirty()
+    setFotosComidas((prev) => prev.filter((f) => f.id !== fotoId))
   }
 
   const updateCheckin = (patch) => {
@@ -377,6 +449,8 @@ export default function TabHoy({ data, token, pin = null }) {
           <section className="space-y-3">
             {BLOQUES_HOY.map((b) => {
               const itemsBloque = comidas.filter((it) => it.bloque === b.key)
+              const fotosBloque = fotosComidas.filter((f) => f.bloque === b.key)
+              const limiteFotos = fotosComidas.length >= MAX_FOTOS_DIA
               const planItemsCount = activeMenu ? extractPlanBlockItems(activeMenu, b.key).length : 0
               const yaMarcoPlan = itemsBloque.some((it) => it.origen === 'plan')
               const kcalBloque = Math.round(itemsBloque.reduce((a, it) => a + (Number(it.calorias) || 0), 0))
@@ -405,6 +479,26 @@ export default function TabHoy({ data, token, pin = null }) {
                           Comí mi plan
                         </button>
                       )}
+                      <label
+                        className={`inline-flex items-center justify-center w-8 h-7 rounded-xl border transition-colors ${
+                          limiteFotos
+                            ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                        title={limiteFotos ? `Límite de ${MAX_FOTOS_DIA} fotos por día` : 'Tomar foto del plato'}
+                      >
+                        {uploadingFoto === b.key
+                          ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          : <Camera className="w-3.5 h-3.5" />}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          disabled={limiteFotos || uploadingFoto === b.key}
+                          onChange={(e) => handleFotoSelected(b.key, e)}
+                          className="hidden"
+                        />
+                      </label>
                       <button
                         type="button"
                         onClick={() => setModalBloque(b)}
@@ -474,6 +568,31 @@ export default function TabHoy({ data, token, pin = null }) {
                         )
                       })}
                     </ul>
+                  )}
+
+                  {fotosBloque.length > 0 && (
+                    <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/40 flex flex-wrap gap-2">
+                      {fotosBloque.map((foto) => (
+                        <div key={foto.id} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-white">
+                          <button
+                            type="button"
+                            onClick={() => setZoomFotoUrl(foto.data_url)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label="Ampliar foto del plato"
+                          >
+                            <img src={foto.data_url} alt="Foto del plato" className="w-full h-full object-cover" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFoto(foto.id)}
+                            className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                            aria-label="Eliminar foto"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               )
@@ -688,6 +807,22 @@ export default function TabHoy({ data, token, pin = null }) {
         excluidosSet={excluidosSet}
         onAddItem={handleAddItem}
       />
+
+      {zoomFotoUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setZoomFotoUrl(null)}
+        >
+          <button
+            type="button"
+            className="absolute top-4 right-4 text-white p-2 rounded-full bg-white/15 cursor-pointer"
+            aria-label="Cerrar foto"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img src={zoomFotoUrl} alt="Foto del plato ampliada" className="max-w-full max-h-full object-contain rounded-xl" />
+        </div>
+      )}
     </div>
   )
 }

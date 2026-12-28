@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   CalendarCheck, Flame, Droplets, Smile, Activity, ChevronDown, ChevronUp,
-  Smartphone, Moon, Dumbbell, MessageSquareText, Loader2, AlertCircle, Utensils
+  Smartphone, Moon, Dumbbell, MessageSquareText, Loader2, AlertCircle, Utensils,
+  Camera, Scale, X
 } from 'lucide-react'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, Cell
@@ -126,6 +127,8 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
 
   const [portalAcceso, setPortalAcceso] = useState(null)
   const [registros, setRegistros] = useState([])
+  const [pesosCasa, setPesosCasa] = useState([])
+  const [zoomFotoUrl, setZoomFotoUrl] = useState(null)
   const [planReciente, setPlanReciente] = useState(null)
   const [expandedFecha, setExpandedFecha] = useState(null)
 
@@ -145,12 +148,20 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
 
       let diarioQuery = supabase
         .from('portal_diario_paciente')
-        .select('id, fecha, comidas, agua_ml, checkin, updated_at')
+        .select('id, fecha, comidas, agua_ml, checkin, fotos_comidas, updated_at')
         .eq('paciente_id', pacienteId)
         .gte('fecha', startISO)
         .lte('fecha', todayISO)
         .order('fecha', { ascending: false })
       if (tenantId) diarioQuery = diarioQuery.eq('tenant_id', tenantId)
+
+      let pesosCasaQuery = supabase
+        .from('portal_peso_casa')
+        .select('id, fecha, peso_kg, nota, created_at')
+        .eq('paciente_id', pacienteId)
+        .order('fecha', { ascending: false })
+        .limit(10)
+      if (tenantId) pesosCasaQuery = pesosCasaQuery.eq('tenant_id', tenantId)
 
       const planQuery = supabase
         .from('planes_nutricionales')
@@ -160,19 +171,22 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
         .limit(1)
         .maybeSingle()
 
-      const [accesoRes, diarioRes, planRes] = await Promise.all([
+      const [accesoRes, diarioRes, planRes, pesosCasaRes] = await Promise.all([
         accesoQuery.maybeSingle(),
         diarioQuery,
         planQuery,
+        pesosCasaQuery,
       ])
 
       if (accesoRes.error) throw accesoRes.error
       if (diarioRes.error) throw diarioRes.error
       if (planRes.error) console.warn('No se pudo cargar plan para metas de adherencia:', planRes.error)
+      if (pesosCasaRes.error) console.warn('No se pudieron cargar pesos en casa:', pesosCasaRes.error)
 
       const rows = Array.isArray(diarioRes.data) ? diarioRes.data : []
       setPortalAcceso(accesoRes.data || null)
       setRegistros(rows)
+      setPesosCasa(Array.isArray(pesosCasaRes.data) ? pesosCasaRes.data : [])
       setPlanReciente(planRes.data || null)
       setExpandedFecha(rows.length > 0 ? rows[0].fecha : null)
     } catch (err) {
@@ -671,6 +685,29 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
                         <p className="text-xs text-slate-400 italic">No registró alimentos en este día.</p>
                       )}
 
+                      {/* Fotos de platos del día */}
+                      {Array.isArray(dia.fotos_comidas) && dia.fotos_comidas.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                            <Camera className="w-3.5 h-3.5 text-teal-600" />
+                            Fotos de platos ({dia.fotos_comidas.length})
+                          </div>
+                          <div className="flex flex-wrap gap-2.5">
+                            {dia.fotos_comidas.map((foto, fIdx) => (
+                              <button
+                                key={foto?.id || fIdx}
+                                type="button"
+                                onClick={() => setZoomFotoUrl(foto?.data_url)}
+                                className="w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 hover:opacity-90 transition-opacity cursor-pointer"
+                                title="Ver foto ampliada"
+                              >
+                                <img src={foto?.data_url} alt="Foto del plato" className="w-full h-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Check-in de Bienestar */}
                       {hasCheckin && (
                         <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 space-y-2.5">
@@ -724,6 +761,58 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
             })}
           </div>
         </>
+      )}
+
+      {/* Auto-registros de peso en casa */}
+      {pesosCasa.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <Scale className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Pesos registrados desde el Portal</h3>
+                <p className="text-[11px] text-slate-500">Datos orientativos separados de mediciones oficiales ISAK.</p>
+              </div>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+              Auto-registrado en casa
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {pesosCasa.map((p) => (
+              <div key={p.id || p.fecha} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-700">{formatFechaCorta(p.fecha)}</p>
+                  {p.nota && <p className="text-[11px] text-slate-400 truncate">{p.nota}</p>}
+                </div>
+                <span className="text-sm font-black text-slate-900 shrink-0">{round1(p.peso_kg)} kg</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox para fotos de platos */}
+      {zoomFotoUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setZoomFotoUrl(null)}
+        >
+          <button
+            type="button"
+            className="absolute top-4 right-4 text-white p-2 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer"
+            aria-label="Cerrar imagen"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={zoomFotoUrl}
+            alt="Foto de plato ampliada"
+            className="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl"
+          />
+        </div>
       )}
     </div>
   )
