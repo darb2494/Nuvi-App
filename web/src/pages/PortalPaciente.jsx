@@ -895,57 +895,6 @@ export default function PortalPaciente() {
     cargar(sessionStorage.getItem(pinKey))
   }, [token, pinKey, cargar])
 
-  // Manifest dinámico para que al instalar en Android/Chrome use /p/:token como start_url
-  useEffect(() => {
-    if (!token) return
-    const manifestObj = {
-      name: 'Nuvi — Portal de Nutrición',
-      short_name: 'Nuvi',
-      description: 'Tu plan nutricional, diario de comidas, intercambios y seguimiento en un solo lugar.',
-      start_url: `${window.location.origin}/p/${encodeURIComponent(token)}`,
-      scope: '/',
-      display: 'standalone',
-      orientation: 'portrait',
-      background_color: '#f8fafc',
-      theme_color: BRAND,
-      icons: [
-        {
-          src: `${window.location.origin}/nuvi-icon.svg`,
-          sizes: 'any',
-          type: 'image/svg+xml',
-          purpose: 'any maskable',
-        },
-        {
-          src: `${window.location.origin}/favicon.svg`,
-          sizes: 'any',
-          type: 'image/svg+xml',
-        },
-      ],
-    }
-
-    const blob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' })
-    const blobUrl = URL.createObjectURL(blob)
-    let link = document.querySelector('link[rel="manifest"]')
-    const created = !link
-    const prevHref = link ? link.getAttribute('href') : null
-
-    if (!link) {
-      link = document.createElement('link')
-      link.setAttribute('rel', 'manifest')
-      document.head.appendChild(link)
-    }
-    link.setAttribute('href', blobUrl)
-
-    return () => {
-      if (created && link.parentNode) {
-        link.parentNode.removeChild(link)
-      } else if (link) {
-        link.setAttribute('href', prevHref || '/manifest.json')
-      }
-      URL.revokeObjectURL(blobUrl)
-    }
-  }, [token])
-
   const handlePin = async (pin) => {
     setChecking(true)
     await cargar(pin)

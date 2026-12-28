@@ -2,7 +2,7 @@
   "name": "Nuvi — Portal de Nutrición",
   "short_name": "Nuvi",
   "description": "Tu plan nutricional, diario de comidas, intercambios y seguimiento en un solo lugar.",
-  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f8fafc",
