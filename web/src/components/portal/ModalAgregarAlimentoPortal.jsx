@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { X, Search, Loader2, Plus, ArrowLeftRight, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
+import { X, Search, Loader2, Plus, Minus, ArrowLeftRight, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import {
   LISTAS_INTERCAMBIOS_UCV,
   getListaColorPalette,
 } from '../../data/listaIntercambiosUCV'
+import { obtenerMedidasPracticas, formatMedidaTexto } from '../../lib/medidasPracticasHelper'
 import { EXCHANGE_MACROS_BY_LIST, PORTAL_BRAND, round1 } from './portalUtils'
 
 const PORCION_PRESETS = [0.5, 1, 1.5, 2, 3]
@@ -27,6 +28,8 @@ export default function ModalAgregarAlimentoPortal({
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState(null)
   const [selectedFood, setSelectedFood] = useState(null)
+  const [medidaId, setMedidaId] = useState('gramos')
+  const [cantidadMedida, setCantidadMedida] = useState(1)
   const [gramos, setGramos] = useState('100')
   const debounceRef = useRef(null)
 
@@ -43,6 +46,8 @@ export default function ModalAgregarAlimentoPortal({
     setResults([])
     setSearchError(null)
     setSelectedFood(null)
+    setMedidaId('gramos')
+    setCantidadMedida(1)
     setGramos('100')
     setExQuery('')
     setSelectedExchange(null)
@@ -129,7 +134,34 @@ export default function ModalAgregarAlimentoPortal({
 
   if (!isOpen) return null
 
-  const gramosNum = Math.max(0, parseFloat(gramos) || 0)
+  const medidasDisponibles = selectedFood ? obtenerMedidasPracticas(selectedFood.nombre) : []
+  const medidaActiva = medidasDisponibles.find((m) => m.id === medidaId) || medidasDisponibles[medidasDisponibles.length - 1] || { id: 'gramos', label: 'Gramos / ml', gramosPorUnidad: 1 }
+  const esMedidaPractica = medidaActiva.id !== 'gramos'
+  const gramosNum = esMedidaPractica
+    ? Math.max(0, round1((Number(cantidadMedida) || 0) * medidaActiva.gramosPorUnidad))
+    : Math.max(0, parseFloat(gramos) || 0)
+  const medidaTextoPreview = selectedFood
+    ? formatMedidaTexto(esMedidaPractica ? cantidadMedida : gramosNum, medidaActiva, gramosNum)
+    : ''
+
+  const handleSelectFood = (item) => {
+    const medidas = obtenerMedidasPracticas(item.nombre)
+    const defaultMedida = medidas[0] || { id: 'gramos', label: 'Gramos / ml', gramosPorUnidad: 1 }
+    setSelectedFood(item)
+    setMedidaId(defaultMedida.id)
+    setCantidadMedida(1)
+    setGramos('100')
+  }
+
+  const handleChangeMedida = (m) => {
+    setMedidaId(m.id)
+    if (m.id === 'gramos') {
+      setGramos(String(Math.max(10, Math.round(gramosNum || 100))))
+    } else {
+      setCantidadMedida(1)
+    }
+  }
+
   const foodPreview = selectedFood
     ? {
         calorias: round1((Number(selectedFood.calorias) || 0) * (gramosNum / 100)),
@@ -147,7 +179,8 @@ export default function ModalAgregarAlimentoPortal({
       bloque,
       nombre: selectedFood.nombre,
       gramos: round1(gramosNum),
-      porciones: 1,
+      porciones: esMedidaPractica ? round1(cantidadMedida) : 1,
+      medida_texto: medidaTextoPreview,
       origen: 'alimento',
       ...foodPreview,
       cumplido: true,
@@ -254,32 +287,104 @@ export default function ModalAgregarAlimentoPortal({
                     </button>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700">Cantidad (gramos / ml)</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min="1"
-                        step="1"
-                        value={gramos}
-                        onChange={(e) => setGramos(e.target.value)}
-                        className="w-28 px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-center text-base font-black text-slate-900 focus:outline-none focus:ring-2 focus:border-teal-500 focus:ring-teal-500/20"
-                      />
-                      <span className="text-sm font-semibold text-slate-500">g</span>
-                      <div className="flex gap-1 ml-auto">
-                        {[50, 100, 150].map((preset) => (
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-bold text-slate-700 block">¿Cómo quieres medirlo?</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {medidasDisponibles.map((m) => {
+                        const active = m.id === medidaActiva.id
+                        return (
                           <button
-                            key={preset}
+                            key={m.id}
                             type="button"
-                            onClick={() => setGramos(String(preset))}
-                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 cursor-pointer"
+                            onClick={() => handleChangeMedida(m)}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                              active
+                                ? 'text-white border-transparent shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                            style={active ? { backgroundColor: PORTAL_BRAND } : undefined}
                           >
-                            {preset}g
+                            {m.id === 'gramos' ? m.label : `${m.label} (${m.gramosPorUnidad}g)`}
                           </button>
-                        ))}
-                      </div>
+                        )
+                      })}
                     </div>
+
+                    {esMedidaPractica ? (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setCantidadMedida((v) => Math.max(0.5, round1((Number(v) || 1) - 0.5)))}
+                            className="w-12 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 cursor-pointer shrink-0"
+                            aria-label="Restar media unidad"
+                          >
+                            <Minus className="w-5 h-5" />
+                          </button>
+
+                          <div className="text-center flex-1">
+                            <p className="text-2xl font-black text-slate-900 leading-none">
+                              {Number.isInteger(cantidadMedida) ? cantidadMedida : cantidadMedida.toFixed(1)}
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                              Equivale a <span className="font-bold text-slate-700">{Math.round(gramosNum)} g</span>
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setCantidadMedida((v) => round1((Number(v) || 0) + 0.5))}
+                            className="w-12 h-11 rounded-xl text-white flex items-center justify-center cursor-pointer shrink-0"
+                            style={{ backgroundColor: PORTAL_BRAND }}
+                            aria-label="Sumar media unidad"
+                          >
+                            <Plus className="w-5 h-5" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {PORCION_PRESETS.map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => setCantidadMedida(p)}
+                              className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                cantidadMedida === p
+                                  ? 'bg-teal-50 border-teal-400 text-teal-800'
+                                  : 'bg-white border-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="1"
+                          step="1"
+                          value={gramos}
+                          onChange={(e) => setGramos(e.target.value)}
+                          className="w-28 px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-center text-base font-black text-slate-900 focus:outline-none focus:ring-2 focus:border-teal-500 focus:ring-teal-500/20"
+                        />
+                        <span className="text-sm font-semibold text-slate-500">g</span>
+                        <div className="flex gap-1 ml-auto">
+                          {[50, 100, 150].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setGramos(String(preset))}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 cursor-pointer"
+                            >
+                              {preset}g
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {foodPreview && (
@@ -356,7 +461,7 @@ export default function ModalAgregarAlimentoPortal({
                       <li key={item.id}>
                         <button
                           type="button"
-                          onClick={() => { setSelectedFood(item); setGramos('100') }}
+                          onClick={() => handleSelectFood(item)}
                           className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer"
                         >
                           <div className="min-w-0">

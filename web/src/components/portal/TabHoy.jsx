@@ -196,7 +196,7 @@ export default function TabHoy({ data, token, pin = null }) {
         const ratio = newVal / oldBase
         return {
           ...it,
-          ...(isExchange ? { porciones: round1(newVal) } : { gramos: round1(newVal) }),
+          ...(isExchange ? { porciones: round1(newVal) } : { gramos: round1(newVal), medida_texto: `${Math.round(newVal)} g` }),
           calorias: round1((Number(it.calorias) || 0) * ratio),
           proteina: round1((Number(it.proteina) || 0) * ratio),
           grasa: round1((Number(it.grasa) || 0) * ratio),
@@ -442,6 +442,9 @@ export default function TabHoy({ data, token, pin = null }) {
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-500 mt-0.5">
+                                {it.medida_texto && (
+                                  <span className="font-semibold text-slate-600">{it.medida_texto} · </span>
+                                )}
                                 <span className="font-bold text-amber-700">{Math.round(it.calorias || 0)} kcal</span>
                                 {' · '}{round1(it.proteina)}P · {round1(it.grasa)}G · {round1(it.carbohidratos)}C · {round1(it.fibra)}F
                               </p>
