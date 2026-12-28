@@ -2,12 +2,13 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   Loader2, Lock, AlertTriangle, MessageCircle, Utensils, ArrowLeftRight, TrendingUp,
   Search, ChevronDown, ChevronUp, Droplets, Flame, Beef, Wheat, Sprout, CalendarCheck,
-  X, Image as ImageIcon, Calculator, FileText, Coffee, ArrowRight
+  X, Image as ImageIcon, Calculator, FileText, Coffee, ArrowRight, ClipboardCheck
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip
 } from 'recharts'
 import { supabase } from '../lib/supabaseClient'
+import TabHoy from '../components/portal/TabHoy'
 import { sanitizeRichTextHtml, hasRichTextContent } from '../lib/richTextSanitizer'
 import {
   LISTAS_INTERCAMBIOS_UCV,
@@ -630,12 +631,13 @@ function TabProgreso({ data }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pestañas (modular: Fase 2 agregará "Hoy" y "Compras")
+// Pestañas (Fase 2: Hoy, Mi Plan, Intercambios, Progreso)
 // ─────────────────────────────────────────────────────────────────────────────
 const TABS = [
+  { id: 'hoy', label: 'Hoy', icon: ClipboardCheck, component: TabHoy },
   { id: 'plan', label: 'Mi Plan', icon: Utensils, component: TabMiPlan },
   { id: 'intercambios', label: 'Intercambios', icon: ArrowLeftRight, component: TabIntercambios },
-  { id: 'progreso', label: 'Mi Progreso', icon: TrendingUp, component: TabProgreso },
+  { id: 'progreso', label: 'Progreso', icon: TrendingUp, component: TabProgreso },
 ]
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -646,10 +648,11 @@ export default function PortalPaciente() {
   const pinKey = `nuvi_portal_pin_${token}`
   const [status, setStatus] = useState('loading') // loading | invalid | pin | ok
   const [data, setData] = useState(null)
+  const [activePin, setActivePin] = useState(null)
   const [pinInfo, setPinInfo] = useState(null)
   const [wrongPin, setWrongPin] = useState(false)
   const [checking, setChecking] = useState(false)
-  const [activeTab, setActiveTab] = useState('plan')
+  const [activeTab, setActiveTab] = useState('hoy')
 
   const cargar = useCallback(async (pin = null) => {
     try {
@@ -669,7 +672,10 @@ export default function PortalPaciente() {
         setStatus('pin')
         return
       }
-      if (pin) sessionStorage.setItem(pinKey, pin)
+      if (pin) {
+        sessionStorage.setItem(pinKey, pin)
+        setActivePin(pin)
+      }
       setWrongPin(false)
       setData(res)
       setStatus('ok')
@@ -741,7 +747,7 @@ export default function PortalPaciente() {
           </div>
         </header>
 
-        <ActiveComponent data={data} />
+        <ActiveComponent data={data} token={token} pin={activePin} />
 
         {prof.clinica_direccion && (
           <p className="px-5 pt-2 text-center text-[11px] text-slate-400">{prof.clinica_nombre ? `${prof.clinica_nombre} · ` : ''}{prof.clinica_direccion}</p>
@@ -749,7 +755,7 @@ export default function PortalPaciente() {
       </div>
 
       {/* Navegación inferior fija */}
-      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid grid-cols-3 z-50 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid grid-cols-4 z-50 pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => {
           const Icon = t.icon
           const active = t.id === activeTab
