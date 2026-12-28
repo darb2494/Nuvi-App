@@ -78,6 +78,8 @@ export default function TabHoy({ data, token, pin = null }) {
   const [aguaMl, setAguaMl] = useState(0)
   const [checkin, setCheckin] = useState(EMPTY_CHECKIN)
   const [fotosComidas, setFotosComidas] = useState([])
+  const [feedbackProfesional, setFeedbackProfesional] = useState(null)
+  const [feedbackNoLeidos, setFeedbackNoLeidos] = useState([])
   const [zoomFotoUrl, setZoomFotoUrl] = useState(null)
   const [uploadingFoto, setUploadingFoto] = useState(null)
   const [checkinOpen, setCheckinOpen] = useState(false)
@@ -134,6 +136,23 @@ export default function TabHoy({ data, token, pin = null }) {
         setAguaMl(Math.max(0, Number(res?.agua_ml) || 0))
         setCheckin({ ...EMPTY_CHECKIN, ...(res?.checkin && typeof res.checkin === 'object' ? res.checkin : {}) })
         setFotosComidas(Array.isArray(res?.fotos_comidas) ? res.fotos_comidas : [])
+        const fb = (res?.feedback_profesional && typeof res.feedback_profesional === 'object')
+          ? res.feedback_profesional
+          : null
+        setFeedbackProfesional(fb)
+        setFeedbackNoLeidos(Array.isArray(res?.feedback_no_leidos) ? res.feedback_no_leidos : [])
+
+        // Si el día cargado tiene feedback sin leer, marcarlo como visto automáticamente
+        if (fb && fb.visto_paciente === false) {
+          supabase.rpc('fn_marcar_feedback_visto', {
+            p_token: token,
+            p_fecha: fecha,
+            p_pin: pin || null,
+          }).then(() => {
+            setFeedbackProfesional((curr) => (curr ? { ...curr, visto_paciente: true } : curr))
+            setFeedbackNoLeidos((prev) => prev.filter((item) => item.fecha !== fecha))
+          }).catch(() => {})
+        }
       })
       .catch((err) => {
         if (cancelled) return
@@ -365,6 +384,58 @@ export default function TabHoy({ data, token, pin = null }) {
         <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl px-4 py-3 text-xs font-medium">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* Banner de feedback no leído de la nutricionista */}
+      {feedbackNoLeidos.length > 0 && feedbackNoLeidos[0].fecha !== fecha && (
+        <div className="bg-teal-50 border border-teal-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+            <p className="text-xs font-bold text-teal-900 leading-snug">
+              💬 Tu nutricionista dejó un comentario sobre tu registro del {formatDateLabelEs(feedbackNoLeidos[0].fecha)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFecha(feedbackNoLeidos[0].fecha)}
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-xs font-bold cursor-pointer"
+          >
+            Ver
+          </button>
+        </div>
+      )}
+
+      {/* Tarjeta de feedback de la nutricionista para el día seleccionado */}
+      {feedbackProfesional && (feedbackProfesional.reaccion || feedbackProfesional.mensaje) && (
+        <div className="bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl p-4 space-y-2 shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            {data?.profesional?.avatar_url ? (
+              <img
+                src={data.profesional.avatar_url}
+                alt={data.profesional.nombre_completo || 'Nutricionista'}
+                className="w-8 h-8 rounded-full object-cover border border-teal-200 shrink-0"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-teal-600 text-white text-xs font-black flex items-center justify-center shrink-0">
+                {(data?.profesional?.nombre_completo || 'N').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-black text-teal-950 truncate">
+                {data?.profesional?.nombre_completo || 'Tu nutricionista'}
+              </p>
+              <p className="text-[10px] font-semibold text-teal-700">Comentario sobre este día</p>
+            </div>
+            {feedbackProfesional.reaccion && (
+              <span className="text-xl shrink-0">{feedbackProfesional.reaccion}</span>
+            )}
+          </div>
+          {feedbackProfesional.mensaje && (
+            <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+              {feedbackProfesional.mensaje}
+            </p>
+          )}
         </div>
       )}
 

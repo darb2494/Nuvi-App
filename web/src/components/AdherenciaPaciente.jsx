@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   CalendarCheck, Flame, Droplets, Smile, Activity, ChevronDown, ChevronUp,
   Smartphone, Moon, Dumbbell, MessageSquareText, Loader2, AlertCircle, Utensils,
-  Camera, Scale, X
+  Camera, Scale, X, Send, Check, MessageCircle
 } from 'lucide-react'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, Cell
@@ -119,7 +119,23 @@ function MacroMini({ label, value, meta, unit = 'g', barClass }) {
   )
 }
 
-export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId, onOpenPortal }) {
+const REACCIONES_FEEDBACK = [
+  { emoji: '👏', label: 'Excelente' },
+  { emoji: '💪', label: 'Sigue así' },
+  { emoji: '👀', label: 'Revisemos esto' },
+  { emoji: '💚', label: 'Buen trabajo' },
+]
+
+function buildFeedbackWaUrl(phone, nombre, fechaISO) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  const pac = String(nombre || '').trim().split(/\s+/)[0] || 'hola'
+  const fechaTxt = formatFechaCorta(fechaISO)
+  const msg = `Hola ${pac}, revisé tu registro del ${fechaTxt} y te dejé un comentario en tu portal de Nuvi 💚`
+  const encoded = encodeURIComponent(msg)
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`
+}
+
+export default function AdherenciaPaciente({ pacienteId, pacienteData, pacienteNombre = '', pacienteTelefono = '', tenantId, onOpenPortal }) {
   const [rangeDays, setRangeDays] = useState(7)
   const [chartMetric, setChartMetric] = useState('kcal') // kcal | agua
   const [loading, setLoading] = useState(true)
@@ -131,6 +147,9 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
   const [zoomFotoUrl, setZoomFotoUrl] = useState(null)
   const [planReciente, setPlanReciente] = useState(null)
   const [expandedFecha, setExpandedFecha] = useState(null)
+  const [feedbackDrafts, setFeedbackDrafts] = useState({})
+  const [savingFeedbackId, setSavingFeedbackId] = useState(null)
+  const [feedbackSavedId, setFeedbackSavedId] = useState(null)
 
   const fetchData = useCallback(async () => {
     if (!pacienteId) return
@@ -148,7 +167,7 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
 
       let diarioQuery = supabase
         .from('portal_diario_paciente')
-        .select('id, fecha, comidas, agua_ml, checkin, fotos_comidas, updated_at')
+        .select('id, fecha, comidas, agua_ml, checkin, fotos_comidas, feedback_profesional, updated_at')
         .eq('paciente_id', pacienteId)
         .gte('fecha', startISO)
         .lte('fecha', todayISO)
@@ -288,6 +307,58 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
     }
     return series
   }, [processed, rangeDays])
+
+  const getDraft = (dia) => {
+    if (feedbackDrafts[dia.id]) return feedbackDrafts[dia.id]
+    const existing = dia.feedback_profesional || {}
+    return {
+      reaccion: existing.reaccion || null,
+      mensaje: existing.mensaje || '',
+    }
+  }
+
+  const updateDraft = (diaId, diaExisting, patch) => {
+    setFeedbackDrafts((prev) => ({
+      ...prev,
+      [diaId]: {
+        reaccion: prev[diaId]?.reaccion ?? diaExisting?.reaccion ?? null,
+        mensaje: prev[diaId]?.mensaje ?? diaExisting?.mensaje ?? '',
+        ...patch,
+      },
+    }))
+  }
+
+  const handleGuardarFeedback = async (dia) => {
+    const draft = getDraft(dia)
+    if (!draft.reaccion && !String(draft.mensaje || '').trim()) return
+    setSavingFeedbackId(dia.id)
+    setFeedbackSavedId(null)
+    try {
+      const payload = {
+        reaccion: draft.reaccion || null,
+        mensaje: String(draft.mensaje || '').trim(),
+        updated_at: new Date().toISOString(),
+        visto_paciente: false,
+      }
+      const { error: updErr } = await supabase
+        .from('portal_diario_paciente')
+        .update({ feedback_profesional: payload })
+        .eq('id', dia.id)
+        .eq('tenant_id', tenantId)
+      if (updErr) throw updErr
+
+      setRegistros((prev) =>
+        prev.map((r) => (r.id === dia.id ? { ...r, feedback_profesional: payload } : r))
+      )
+      setFeedbackSavedId(dia.id)
+      setTimeout(() => setFeedbackSavedId((curr) => (curr === dia.id ? null : curr)), 2500)
+    } catch (err) {
+      console.error('Error guardando feedback:', err)
+      window.alert(`No se pudo guardar el feedback: ${err?.message || 'Error desconocido'}`)
+    } finally {
+      setSavingFeedbackId(null)
+    }
+  }
 
   const badgeCumpl = getAdherenciaBadge(stats.cumplimientoPct)
 
@@ -754,6 +825,84 @@ export default function AdherenciaPaciente({ pacienteId, pacienteData, tenantId,
                           )}
                         </div>
                       )}
+
+                      {/* Feedback profesional para el paciente */}
+                      {(() => {
+                        const draft = getDraft(dia)
+                        const existing = dia.feedback_profesional
+                        const isSavingFb = savingFeedbackId === dia.id
+                        const isSavedFb = feedbackSavedId === dia.id
+                        return (
+                          <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800 uppercase tracking-wider">
+                                <Send className="w-3.5 h-3.5" />
+                                Feedback para el paciente
+                              </div>
+                              {existing && (
+                                <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                                  existing.visto_paciente
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {existing.visto_paciente ? <><Check className="w-3 h-3" /> Visto por el paciente</> : 'Enviado · Sin leer'}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              {REACCIONES_FEEDBACK.map((r) => {
+                                const selected = draft.reaccion === r.emoji
+                                return (
+                                  <button
+                                    key={r.emoji}
+                                    type="button"
+                                    onClick={() => updateDraft(dia.id, existing, { reaccion: selected ? null : r.emoji })}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'bg-teal-600 text-white border-teal-600'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-teal-50'
+                                    }`}
+                                  >
+                                    <span>{r.emoji}</span>
+                                    <span>{r.label}</span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+
+                            <textarea
+                              rows={2}
+                              value={draft.mensaje}
+                              onChange={(e) => updateDraft(dia.id, existing, { mensaje: e.target.value })}
+                              placeholder="Ej. Muy buen balance de proteína hoy, intenta sumar 2 vasos más de agua…"
+                              className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:border-teal-500 focus:ring-teal-500/20 resize-none"
+                            />
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <a
+                                href={buildFeedbackWaUrl(pacienteTelefono || pacienteData?.telefono, pacienteNombre || pacienteData?.nombre, dia.fecha)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition-colors"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Avisar por WhatsApp
+                              </a>
+
+                              <button
+                                type="button"
+                                disabled={isSavingFb || (!draft.reaccion && !String(draft.mensaje || '').trim())}
+                                onClick={() => handleGuardarFeedback(dia)}
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                {isSavingFb ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : isSavedFb ? <Check className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                                {isSavingFb ? 'Guardando…' : isSavedFb ? 'Guardado' : 'Guardar feedback'}
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })()}
                     </div>
                   )}
                 </div>

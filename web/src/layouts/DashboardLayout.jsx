@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { fetchPerfilProfesionalActual } from '../lib/pdfBranding'
+import NotificacionesPortalBell from '../components/NotificacionesPortalBell'
 import { 
   LayoutDashboard, 
   Users, 
@@ -235,7 +236,8 @@ export default function DashboardLayout({ session, tenantName, userName }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <NotificacionesPortalBell session={session} />
             {/* Perfil Dropdown */}
             <div className="relative">
               <button 

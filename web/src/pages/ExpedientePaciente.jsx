@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useLocation } from 'react-router-dom'
 import { 
   ArrowLeft, CalendarPlus, User, Phone, Activity, Scale, Calendar, Target, FileEdit, Save, Check, CheckCircle2, AlertCircle, Loader2, FileText, Smartphone
 } from 'lucide-react'
@@ -55,9 +55,16 @@ const parseLocalDate = (raw) => {
 
 export default function ExpedientePaciente() {
   const { id } = useParams()
+  const location = useLocation()
   const [paciente, setPaciente] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('resumen')
+  const [activeTab, setActiveTab] = useState(() => location.state?.initialTab || 'resumen')
+
+  useEffect(() => {
+    if (location.state?.initialTab) {
+      setActiveTab(location.state.initialTab)
+    }
+  }, [location.state?.initialTab])
   const [planCargado, setPlanCargado] = useState(null)
   const [anamnesisId, setAnamnesisId] = useState(null)
   const [ultimoPlan, setUltimoPlan] = useState(null)
@@ -886,6 +893,8 @@ export default function ExpedientePaciente() {
           <AdherenciaPaciente
             pacienteId={id}
             pacienteData={pacienteData}
+            pacienteNombre={nombrePaciente}
+            pacienteTelefono={paciente?.phone || ''}
             tenantId={paciente?.tenant_id}
             onOpenPortal={() => setShowPortalModal(true)}
           />
