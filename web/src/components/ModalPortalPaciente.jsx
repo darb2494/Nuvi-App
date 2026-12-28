@@ -106,7 +106,20 @@ export default function ModalPortalPaciente({
 
   if (!isOpen) return null
 
-  const url = acceso ? `${window.location.origin}/p/${acceso.token}` : ''
+  const getPublicBaseUrl = () => {
+    const envUrl = import.meta.env.VITE_PUBLIC_APP_URL
+    if (envUrl && String(envUrl).trim()) {
+      return String(envUrl).trim().replace(/\/+$/, '')
+    }
+    const { hostname, origin } = window.location
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return origin.replace(/\/+$/, '')
+    }
+    return 'https://nuvi-app-five.vercel.app'
+  }
+
+  const baseUrl = getPublicBaseUrl()
+  const url = acceso ? `${baseUrl}/p/${acceso.token}` : ''
 
   const updateAcceso = async (patch) => {
     if (!acceso) return
